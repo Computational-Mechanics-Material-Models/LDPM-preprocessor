@@ -61,7 +61,7 @@ from freecad.ldpmWorkbench.util.cwloadUIfile                            import c
 from freecad.ldpmWorkbench.util.cwloadUIicon                            import cwloadUIicon
 
 # Importing: generation
-from freecad.ldpmWorkbench.generation.driver_LDPMCSL                    import driver_LDPMCSL
+from freecad.ldpmWorkbench.generation.driver_LDPMCSL                    import driver_LDPMCSL, launch_external_package
 from freecad.ldpmWorkbench.generation.gen_LDPMCSL_tesselation           import gen_LDPMCSL_tesselation
 from freecad.ldpmWorkbench.generation.gen_LDPM_facetData                import gen_LDPM_facetData
 from freecad.ldpmWorkbench.generation.gen_LDPM_debugTet                 import gen_LDPM_debugTet
@@ -207,6 +207,8 @@ class inputWindow_LDPMCSL:
         QtCore.QObject.connect(self.form[9].generate, QtCore.SIGNAL("clicked()"), self.generationDriver)
         QtCore.QObject.connect(self.form[9].generateFast, QtCore.SIGNAL("clicked()"), self.generationDriverFast)
         QtCore.QObject.connect(self.form[9].externalGenerate, QtCore.SIGNAL("clicked()"), self.generationDriverExternal)
+        if hasattr(self.form[9], "runExternal"):
+            QtCore.QObject.connect(self.form[9].runExternal, QtCore.SIGNAL("clicked()"), self.generationDriverRunExternal)
         QtCore.QObject.connect(self.form[9].writePara, QtCore.SIGNAL("clicked()"), self.writeParameters)
         QtCore.QObject.connect(self.form[8].generateMesh, QtCore.SIGNAL("clicked()"), self.generateMeshPreview)
         QtCore.QObject.connect(self.form[8].openInViewer, QtCore.SIGNAL("clicked()"), self.openMeshPreviewViewer)
@@ -363,7 +365,10 @@ class inputWindow_LDPMCSL:
             self.form[9].statusWindow.setText(f"Status: ERROR - {str(e)}")
             self.form[9].progressBar.setValue(0)
 
-    def generationDriverExternal(self):
+    def generationDriverRunExternal(self):
+        self.generationDriverExternal(launch=True)
+
+    def generationDriverExternal(self, launch=False):
 
         if not self._rfGateAndRoute("external"):
             return
@@ -380,7 +385,12 @@ class inputWindow_LDPMCSL:
             pass
 
         try:
-            driver_LDPMCSL(self, "external", tempPath)
+            final_dir = driver_LDPMCSL(self, "external", tempPath)
+            if launch and final_dir:
+                if launch_external_package(final_dir):
+                    self.form[9].statusWindow.setText("Status: External generation started.")
+                else:
+                    self.form[9].statusWindow.setText("Status: Install Python.")
         except RuntimeError as e:
             print(f"External generation failed: {e}")
             App.Console.PrintError(f"External generation failed: {e}\n")
@@ -1371,7 +1381,8 @@ class input_LDPM_Class():
         return
 
     def IsActive(self):
-
+        """Here you can define if the command must be active or not (greyed) if certain conditions
+        are met or not. This function is optional."""
         return True
 
 Gui.addCommand("mod_LDPM", input_LDPM_Class())

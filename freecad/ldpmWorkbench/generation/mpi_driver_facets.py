@@ -43,6 +43,9 @@ from freecad.ldpmWorkbench.generation.gen_CSL_facetData import gen_CSL_facetData
 from freecad.ldpmWorkbench.generation.gen_LDPMCSL_tetrahedralization import (
     gen_LDPMCSL_tetrahedralization,
 )
+from freecad.ldpmWorkbench.generation.check_LDPMCSL_particleOverlap import (
+    ldpmBoundaryDiameter,
+)
 from freecad.ldpmWorkbench.generation.gen_LDPMCSL_tesselation import (
     gen_LDPMCSL_tesselation,
 )
@@ -258,12 +261,6 @@ def run_mpi_facet_generation(
     fcd = np.asarray(facetCellData)
     if fcd.size == 0:
         myCellData = np.zeros((len(myIdx) * 12, 3))
-    elif fcd.ndim == 1 or (fcd.ndim == 2 and fcd.shape[0] == 12 * nTets):
-        myCellData = fcd.reshape(12, nTets, -1)[:, myIdx, :].reshape(
-            -1, fcd.shape[-1] if fcd.ndim == 2 else 1
-        )
-        if myCellData.ndim == 1:
-            myCellData = myCellData.reshape(-1, 1)
     else:
         myCellData = fcd.reshape(nTets, 12, -1)[myIdx].reshape(-1, fcd.shape[-1])
 
@@ -564,7 +561,7 @@ def _write_model_outputs(bundle, cfg, verbose=False, fiber_results=None):
 
     allDiameters = np.concatenate(
         (
-            np.array([0.0] * int(len(allNodes) - len(parDiameterList))),
+            np.array([ldpmBoundaryDiameter(cfg["minPar_sim"])] * int(len(allNodes) - len(parDiameterList))),
             parDiameterList,
         )
     )

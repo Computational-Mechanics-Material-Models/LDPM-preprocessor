@@ -23,6 +23,7 @@ import os
 import sys
 import re
 import shutil
+import subprocess
 import time
 import tempfile
 import numpy as np
@@ -276,6 +277,203 @@ class _ExternalStepMonitor(object):
         except Exception:
             pass
         return False
+
+
+def _python_name_ok(path):
+    name = os.path.splitext(os.path.basename(path))[0].lower()
+    return name.startswith("python")
+
+
+def _python_runs(path, require_numpy):
+    if not path or not os.path.isfile(path) or not _python_name_ok(path):
+        return False
+    code = "import sys\nif sys.version_info[0] < 3:\n    raise SystemExit(1)\n"
+    if require_numpy:
+        code += "import numpy\n"
+    try:
+        rc = subprocess.call(
+            [path, "-c", code],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=30,
+        )
+    except Exception:
+        return False
+    return rc == 0
+
+
+def _python_from_py_launcher():
+    found_paths = []
+    launchers = []
+    found = shutil.which("py")
+    if found:
+        launchers.append(found)
+    windir = os.environ.get("WINDIR") or os.environ.get("SystemRoot") or ""
+    if windir:
+        launchers.append(os.path.join(windir, "py.exe"))
+    seen = set()
+    for py in launchers:
+        if not py or not os.path.isfile(py):
+            continue
+        key = os.path.normcase(os.path.abspath(py))
+        if key in seen:
+            continue
+        seen.add(key)
+        try:
+            out = subprocess.check_output(
+                [py, "-0p"],
+                stderr=subprocess.DEVNULL,
+                universal_newlines=True,
+                timeout=20,
+            )
+        except Exception:
+            out = ""
+        for line in out.splitlines():
+            text = line.strip()
+            if not text:
+                continue
+            match = re.search(r"([A-Za-z]:[\\/].*?python[^\\/]*|/(?:.*?/)?python[^/]*)$", text, re.IGNORECASE)
+            candidate = match.group(1).strip() if match else text.split()[-1]
+            if os.path.isfile(candidate) and _python_name_ok(candidate):
+                found_paths.append(os.path.abspath(candidate))
+        try:
+            out = subprocess.check_output(
+                [py, "-3", "-c", "import sys; print(sys.executable)"],
+                stderr=subprocess.DEVNULL,
+                universal_newlines=True,
+                timeout=20,
+            )
+        except Exception:
+            continue
+        lines = [line.strip() for line in out.splitlines() if line.strip()]
+        if lines and os.path.isfile(lines[-1]):
+            found_paths.append(os.path.abspath(lines[-1]))
+    return found_paths
+
+
+def _freecad_python_candidates():
+    folders = []
+    try:
+        home = App.ConfigGet("AppHomePath")
+        if home:
+            folders.append(home)
+            folders.append(os.path.join(home, "bin"))
+    except Exception:
+        pass
+    if sys.executable and "freecad" in os.path.normcase(os.path.abspath(sys.executable)):
+        folders.append(os.path.dirname(os.path.abspath(sys.executable)))
+    if sys.prefix and "freecad" in os.path.normcase(os.path.abspath(sys.prefix)):
+        folders.append(sys.prefix)
+        folders.append(os.path.join(sys.prefix, "bin"))
+    roots = []
+    for key in ("ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "LOCALAPPDATA"):
+        value = os.environ.get(key, "").strip()
+        if value:
+            roots.append(value)
+            if key == "LOCALAPPDATA":
+                roots.append(os.path.join(value, "Programs"))
+    home = Path.home()
+    roots.extend([
+        str(home / "Applications"),
+        "/Applications",
+        "/usr/lib",
+        "/usr/local",
+        "/opt",
+    ])
+    for root in roots:
+        if not os.path.isdir(root):
+            continue
+        try:
+            names = os.listdir(root)
+        except OSError:
+            continue
+        for name in names:
+            if "freecad" not in name.lower():
+                continue
+            folder = os.path.join(root, name)
+            if not os.path.isdir(folder):
+                continue
+            folders.append(folder)
+            folders.append(os.path.join(folder, "bin"))
+            folders.append(os.path.join(folder, "Contents", "Resources", "bin"))
+            folders.append(os.path.join(folder, "usr", "bin"))
+    found = []
+    for folder in folders:
+        for name in ("python.exe", "python3.exe", "python", "python3", "pythonw.exe"):
+            found.append(os.path.join(folder, name))
+    return found
+
+
+def _python_candidates():
+    candidates = []
+    candidates.extend(_freecad_python_candidates())
+    chosen = os.environ.get("LDPM_PYTHON", "").strip()
+    if chosen:
+        candidates.append(chosen)
+    if sys.executable:
+        candidates.append(sys.executable)
+    for name in ("python", "python3", "pythonw"):
+        found = shutil.which(name)
+        if found:
+            candidates.append(found)
+    for folder in os.environ.get("PATH", "").split(os.pathsep):
+        if not folder:
+            continue
+        for name in ("python.exe", "python3.exe", "pythonw.exe", "python", "python3"):
+            candidates.append(os.path.join(folder, name))
+    candidates.extend(_python_from_py_launcher())
+    unique = []
+    seen = set()
+    for path in candidates:
+        if not path or not os.path.isfile(path) or not _python_name_ok(path):
+            continue
+        full = os.path.abspath(path)
+        key = os.path.normcase(full)
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append(full)
+    return unique
+
+
+def _real_python_executable():
+    candidates = _python_candidates()
+    for path in candidates:
+        if _python_runs(path, True):
+            return path
+    for path in candidates:
+        if _python_runs(path, False):
+            return path
+    return None
+
+
+def launch_external_package(package_dir):
+    package_dir = Path(package_dir)
+    script = package_dir / "run_external_ldpmcsl.py"
+    if not script.is_file():
+        raise FileNotFoundError("External runner was not written: %s" % script)
+    python = _real_python_executable()
+    if not python:
+        App.Console.PrintError("Install Python.\n")
+        return False
+    env = os.environ.copy()
+    env["LDPM_PYTHON"] = python
+    log_file = open(package_dir / "external_generation.log", "w", encoding="utf-8")
+    popen_kwargs = {
+        "cwd": str(package_dir),
+        "env": env,
+        "stdin": subprocess.DEVNULL,
+        "stdout": log_file,
+        "stderr": subprocess.STDOUT,
+    }
+    if os.name != "nt":
+        popen_kwargs["start_new_session"] = True
+    try:
+        subprocess.Popen([python, str(script)], **popen_kwargs)
+    finally:
+        log_file.close()
+    return True
 
 
 def driver_LDPMCSL(self, runMode, tempPath):
@@ -752,13 +950,148 @@ def driver_LDPMCSL(self, runMode, tempPath):
             with open(runnerPath, "w", encoding="utf-8") as f:
                 f.write(
                     "import json\n"
+                    "import shutil\n"
                     "import subprocess\n"
                     + locate_workbench +
                     "\n"
                     "from freecad.ldpmWorkbench.generation.run_LDPMCSL_external import run_external_bundle\n\n"
+                    "def _python_ok(path):\n"
+                    "    if not path or not os.path.isfile(path):\n"
+                    "        return False\n"
+                    "    name = os.path.splitext(os.path.basename(path))[0].lower()\n"
+                    "    if not name.startswith(\"python\"):\n"
+                    "        return False\n"
+                    "    try:\n"
+                    "        rc = subprocess.call([path, \"-c\", \"import sys\\nif sys.version_info[0] < 3:\\n    raise SystemExit(1)\\n\"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)\n"
+                    "    except Exception:\n"
+                    "        return False\n"
+                    "    return rc == 0\n\n"
+                    "def _python_from_py():\n"
+                    "    launchers = []\n"
+                    "    found = shutil.which(\"py\")\n"
+                    "    if found:\n"
+                    "        launchers.append(found)\n"
+                    "    windir = os.environ.get(\"WINDIR\") or os.environ.get(\"SystemRoot\") or \"\"\n"
+                    "    if windir:\n"
+                    "        launchers.append(os.path.join(windir, \"py.exe\"))\n"
+                    "    seen = set()\n"
+                    "    for py in launchers:\n"
+                    "        if not py or not os.path.isfile(py):\n"
+                    "            continue\n"
+                    "        key = os.path.normcase(os.path.abspath(py))\n"
+                    "        if key in seen:\n"
+                    "            continue\n"
+                    "        seen.add(key)\n"
+                    "        try:\n"
+                    "            out = subprocess.check_output([py, \"-3\", \"-c\", \"import sys; print(sys.executable)\"], stderr=subprocess.DEVNULL, universal_newlines=True, timeout=20)\n"
+                    "        except Exception:\n"
+                    "            continue\n"
+                    "        lines = [line.strip() for line in out.splitlines() if line.strip()]\n"
+                    "        if lines and _python_ok(lines[-1]):\n"
+                    "            return os.path.abspath(lines[-1])\n"
+                    "    return \"\"\n\n"
+                    "def _freecad_pythons():\n"
+                    "    folders = []\n"
+                    "    roots = []\n"
+                    "    for key in (\"ProgramFiles\", \"ProgramFiles(x86)\", \"ProgramW6432\", \"LOCALAPPDATA\"):\n"
+                    "        value = os.environ.get(key, \"\").strip()\n"
+                    "        if value:\n"
+                    "            roots.append(value)\n"
+                    "            if key == \"LOCALAPPDATA\":\n"
+                    "                roots.append(os.path.join(value, \"Programs\"))\n"
+                    "    home = Path.home()\n"
+                    "    roots.extend([str(home / \"Applications\"), \"/Applications\", \"/usr/lib\", \"/usr/local\", \"/opt\"])\n"
+                    "    for root in roots:\n"
+                    "        if not os.path.isdir(root):\n"
+                    "            continue\n"
+                    "        try:\n"
+                    "            names = os.listdir(root)\n"
+                    "        except OSError:\n"
+                    "            continue\n"
+                    "        for name in names:\n"
+                    "            if \"freecad\" not in name.lower():\n"
+                    "                continue\n"
+                    "            folder = os.path.join(root, name)\n"
+                    "            if not os.path.isdir(folder):\n"
+                    "                continue\n"
+                    "            folders.extend([folder, os.path.join(folder, \"bin\"), os.path.join(folder, \"Contents\", \"Resources\", \"bin\"), os.path.join(folder, \"usr\", \"bin\")])\n"
+                    "    for app in (\"freecad\", \"freecadcmd\", \"FreeCAD\", \"FreeCADCmd\"):\n"
+                    "        found = shutil.which(app)\n"
+                    "        if found:\n"
+                    "            folder = os.path.dirname(os.path.abspath(found))\n"
+                    "            folders.extend([folder, os.path.join(folder, \"bin\"), os.path.dirname(folder), os.path.join(os.path.dirname(folder), \"bin\")])\n"
+                    "    found_pythons = []\n"
+                    "    for folder in folders:\n"
+                    "        for name in (\"python.exe\", \"python3.exe\", \"python\", \"python3\", \"pythonw.exe\"):\n"
+                    "            found = os.path.join(folder, name)\n"
+                    "            if _python_ok(found):\n"
+                    "                found_pythons.append(os.path.abspath(found))\n"
+                    "    return found_pythons\n\n"
+                    "def _python_exe():\n"
+                    "    for found in _freecad_pythons():\n"
+                    "        return found\n"
+                    "    chosen = os.environ.get(\"LDPM_PYTHON\", \"\").strip()\n"
+                    "    if _python_ok(chosen):\n"
+                    "        return os.path.abspath(chosen)\n"
+                    "    if _python_ok(sys.executable):\n"
+                    "        return os.path.abspath(sys.executable)\n"
+                    "    for name in (\"python\", \"python3\"):\n"
+                    "        found = shutil.which(name)\n"
+                    "        if _python_ok(found):\n"
+                    "            return os.path.abspath(found)\n"
+                    "    for folder in os.environ.get(\"PATH\", \"\").split(os.pathsep):\n"
+                    "        if not folder:\n"
+                    "            continue\n"
+                    "        for name in (\"python.exe\", \"python3.exe\"):\n"
+                    "            found = os.path.join(folder, name)\n"
+                    "            if _python_ok(found):\n"
+                    "                return os.path.abspath(found)\n"
+                    "    launched = _python_from_py()\n"
+                    "    if launched:\n"
+                    "        return launched\n"
+                    "    raise SystemExit(\"Install Python.\")\n\n"
+                    "def _ensure_mpi4py():\n"
+                    "    python = _python_exe()\n"
+                    "    probe = subprocess.call([python, \"-c\", \"import mpi4py\"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
+                    "    if probe == 0:\n"
+                    "        return\n"
+                    "    print(\"Installing mpi4py\", flush=True)\n"
+                    "    rc = subprocess.call([python, \"-m\", \"pip\", \"install\", \"mpi4py\"])\n"
+                    "    if rc != 0:\n"
+                    "        rc = subprocess.call([python, \"-m\", \"pip\", \"install\", \"--user\", \"mpi4py\"])\n"
+                    "    if rc != 0:\n"
+                    "        raise SystemExit(\"mpi4py could not be installed.\")\n"
+                    "    probe = subprocess.call([python, \"-c\", \"import mpi4py\"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
+                    "    if probe != 0:\n"
+                    "        raise SystemExit(\"mpi4py was installed but could not be imported.\")\n\n"
+                    "def _mpiexec():\n"
+                    "    found = shutil.which(\"mpiexec\") or shutil.which(\"mpiexec.exe\") or shutil.which(\"mpirun\")\n"
+                    "    if found:\n"
+                    "        return found\n"
+                    "    candidates = []\n"
+                    "    msmpi = os.environ.get(\"MSMPI_BIN\", \"\").strip()\n"
+                    "    if msmpi:\n"
+                    "        candidates.append(os.path.join(msmpi, \"mpiexec.exe\"))\n"
+                    "    for key in (\"ProgramFiles\", \"ProgramFiles(x86)\", \"ProgramW6432\"):\n"
+                    "        value = os.environ.get(key, \"\").strip()\n"
+                    "        if value:\n"
+                    "            candidates.append(os.path.join(value, \"Microsoft MPI\", \"Bin\", \"mpiexec.exe\"))\n"
+                    "    python = _python_exe()\n"
+                    "    py_dir = os.path.dirname(python)\n"
+                    "    candidates.extend([\n"
+                    "        os.path.join(py_dir, \"mpiexec.exe\"),\n"
+                    "        os.path.join(py_dir, \"mpiexec\"),\n"
+                    "        os.path.join(py_dir, \"Library\", \"bin\", \"mpiexec.exe\"),\n"
+                    "        os.path.join(os.path.dirname(py_dir), \"Library\", \"bin\", \"mpiexec.exe\"),\n"
+                    "        os.path.join(sys.prefix, \"Library\", \"bin\", \"mpiexec.exe\"),\n"
+                    "    ])\n"
+                    "    for path in candidates:\n"
+                    "        if os.path.isfile(path):\n"
+                    "            return path\n"
+                    "    return \"mpiexec\"\n\n"
                     "def _run_mpi(module, ranks, bundle, label, force=False):\n"
                     "    print(label, flush=True)\n"
-                    "    cmd = [\"mpiexec\", \"-n\", str(ranks), sys.executable, \"-m\", module, str(bundle)]\n"
+                    "    cmd = [_mpiexec(), \"-n\", str(ranks), _python_exe(), \"-m\", module, str(bundle)]\n"
                     "    if force:\n"
                     "        cmd.append(\"--force\")\n"
                     "    try:\n"
@@ -773,6 +1106,7 @@ def driver_LDPMCSL(self, runMode, tempPath):
                     "        cfg = json.load(mf)\n"
                     "    ranks = max(1, int(cfg.get(\"mpiRank\", 8)))\n"
                     "    facet_ranks = max(1, min(ranks, 4))\n"
+                    "    _ensure_mpi4py()\n"
                     "    print(\"MPI: meshing\", flush=True)\n"
                     "    run_external_bundle(bundle, mesh_only=True)\n"
                     "    _run_mpi(\"freecad.ldpmWorkbench.generation.mpi_driver_LDPMCSL\", ranks, bundle, \"MPI: placing particles, %d ranks\" % ranks)\n"
@@ -832,7 +1166,7 @@ def driver_LDPMCSL(self, runMode, tempPath):
             _external_report("Geometry in FreeCAD; Gmsh mesh + particles run outside FreeCAD.")
         _external_report("External packaging completed in " + total_elapsed)
         _external_report("Run external: python run_external_ldpmcsl.py")
-        return
+        return finalDir
     else:
         gen_ui.statusWindow.setText("Status: Generating analysis objects.") 
         genAna = gen_LDPMCSL_analysis(analysisName,materialName)
@@ -2098,9 +2432,6 @@ def driver_LDPMCSL(self, runMode, tempPath):
 
         gen_ui.statusWindow.setText("Status: Writing particle data file.")
 
-
-        # Create diameters list (including zero edge particle diameters)
-        allDiameters = np.concatenate((np.array([0.0,]*int(len(allNodes)-len(parDiameterList))),parDiameterList))
 
         # If data files requested, generate Particle Data File
         mkData_particles(allNodes,allDiameters,geoName,tempPath)

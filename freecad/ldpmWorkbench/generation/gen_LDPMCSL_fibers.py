@@ -33,6 +33,21 @@ from freecad.ldpmWorkbench.generation.gen_LDPMCSL_orientationPath import (
 _raster_fiber_layer_i = 0
 
 
+def fiber_segment_inside(p1, p2, vertices, tets, tets_min, tets_max):
+    p1 = np.asarray(p1, dtype=float)
+    p2 = np.asarray(p2, dtype=float)
+    length = float(np.linalg.norm(p2 - p1))
+    if length <= 1e-12:
+        return point_in_any_tet(p1, vertices, tets, tets_min, tets_max)
+    n_samples = max(9, int(np.ceil(length * 2.0)) + 1)
+    for i in range(n_samples):
+        t = i / (n_samples - 1)
+        p = p1 + (p2 - p1) * t
+        if not point_in_any_tet(p, vertices, tets, tets_min, tets_max):
+            return False
+    return True
+
+
 def _perturb_tangent(segment_tangent, orientationStrength):
     strength = (6 ** (4 - 4 * orientationStrength) - 1) / 200
     v = np.empty(2)
@@ -325,7 +340,9 @@ def gen_LDPMCSL_fibers(vertices,tets,coord1,coord2,coord3,coord4,maxIter,\
         if inside == True:
             if np.any(p2Fiber < tets_min_global) or np.any(p2Fiber > tets_max_global):
                 print("p2fiber outside the box ", p2Fiber)
-            return p1Fiber, p2Fiber, orienFiber, lFiber
+            if fiber_segment_inside(p1Fiber, p2Fiber, vertices, tets, tets_min, tets_max):
+                return p1Fiber, p2Fiber, orienFiber, lFiber
+            continue
         
         # Find point fiber intersects external surface and trim accordingly
         else:
@@ -376,8 +393,8 @@ def gen_LDPMCSL_fibers(vertices,tets,coord1,coord2,coord3,coord4,maxIter,\
                 if np.logical_and(inside == True,np.linalg.norm(p1Fiber-p2Fiber)<lFiber):
 
                     fiberLength = np.linalg.norm(p1Fiber-p2Fiber)
-                    
-                    return p1Fiber, p2Fiber, orienFiber, fiberLength
+                    if fiber_segment_inside(p1Fiber, p2Fiber, vertices, tets, tets_min, tets_max):
+                        return p1Fiber, p2Fiber, orienFiber, fiberLength
 
 
             # If not trimming then discard fiber and try again

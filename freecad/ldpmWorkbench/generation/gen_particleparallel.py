@@ -23,7 +23,7 @@
 
 import numpy as np
 
-from freecad.ldpmWorkbench.generation.check_LDPMCSL_particleOverlap     import check_LDPMCSL_particleOverlap
+from freecad.ldpmWorkbench.generation.check_LDPMCSL_particleOverlap     import check_LDPMCSL_particleOverlap, ldpmBoundaryDiameter
 from freecad.ldpmWorkbench.generation.check_LDPMCSL_particleInside      import check_LDPMCSL_particleInside
 
 
@@ -103,12 +103,14 @@ def gen_particleparallel(facePoints,maxParNum,minC,maxC,\
 
 
         # Obtain extents for floating bin
-        binMin = np.array(([node[0,0]-parDiameter/2-maxPar/2-parOffset,\
-            node[0,1]-parDiameter/2-maxPar/2-parOffset,node[0,2]-\
-            parDiameter/2-maxPar/2-parOffset]))
-        binMax = np.array(([node[0,0]+parDiameter/2+maxPar/2+parOffset,\
-            node[0,1]+parDiameter/2+maxPar/2+parOffset,node[0,2]+\
-            parDiameter/2+maxPar/2+parOffset]))
+        boundaryDiameter = ldpmBoundaryDiameter(minPar)
+        searchRadius = parDiameter/2 + max(maxPar/2 + parOffset, 0.75*minPar, boundaryDiameter/2)
+        binMin = np.array(([node[0,0]-searchRadius,\
+            node[0,1]-searchRadius,node[0,2]-\
+            searchRadius]))
+        binMax = np.array(([node[0,0]+searchRadius,\
+            node[0,1]+searchRadius,node[0,2]+\
+            searchRadius]))
 
 
         # Check if particle overlapping any existing particles or bad nodes

@@ -41,7 +41,7 @@ def mkRFParameters(self, tempPath):
     with open(usePath, "w") as f:
         f.write("""
 // ================================================================================
-// LDPM WORKBENCH - github.com/Concrete-Chrono-Development/chrono-preprocessor
+// LDPM WORKBENCH - github.com/Concrete-Chrono-Development/LDPM-preprocessor
 //
 // Copyright (c) 2023 
 // All rights reserved. 

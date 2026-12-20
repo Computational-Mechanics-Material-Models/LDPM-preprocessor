@@ -23,7 +23,7 @@
 import numpy as np
 import time
 
-from freecad.ldpmWorkbench.generation.check_LDPMCSL_particleOverlap    import check_LDPMCSL_particleOverlap
+from freecad.ldpmWorkbench.generation.check_LDPMCSL_particleOverlap    import check_LDPMCSL_particleOverlap, ldpmBoundaryDiameter
 from freecad.ldpmWorkbench.generation.check_LDPMCSL_particleInside     import check_LDPMCSL_particleInside
 
 
@@ -101,8 +101,10 @@ def gen_particle(facePoints,parDiameter,\
         x4 = 1.0 - weight[2]
         node = (x1 * tetVerts[0] + x2 * tetVerts[1] + x3 * tetVerts[2] + x4 * tetVerts[3]).reshape(1, 3)
 
-        binMin = node[0, :] - parDiameter / 2 - maxPar / 2 - parOffset
-        binMax = node[0, :] + parDiameter / 2 + maxPar / 2 + parOffset
+        boundaryDiameter = ldpmBoundaryDiameter(minPar)
+        searchRadius = parDiameter / 2 + max(maxPar / 2 + parOffset, 0.75 * minPar, boundaryDiameter / 2)
+        binMin = node[0, :] - searchRadius
+        binMax = node[0, :] + searchRadius
 
         overlap = check_LDPMCSL_particleOverlap(
             nodes, node, parDiameter, facePoints, binMin, binMax, minPar, maxEdgeLength, parOffset, parDiameterList

@@ -137,6 +137,21 @@ def point_in_any_tet(p, mesh_cache):
     return _point_in_grid(p, mesh_cache, mesh_cache["tet_grid"])
 
 
+def fiber_segment_inside(p1, p2, mesh_cache):
+    p1 = np.asarray(p1, dtype=float)
+    p2 = np.asarray(p2, dtype=float)
+    length = float(np.linalg.norm(p2 - p1))
+    if length <= 1e-12:
+        return point_in_any_tet(p1, mesh_cache)
+    n_samples = max(9, int(np.ceil(length * 2.0)) + 1)
+    for i in range(n_samples):
+        t = i / (n_samples - 1)
+        p = p1 + (p2 - p1) * t
+        if not point_in_any_tet(p, mesh_cache):
+            return False
+    return True
+
+
 def build_mesh_cache(vertices, tets, surfaceFaces):
     vertices = np.asarray(vertices, dtype=float)
     tets = np.asarray(tets)
@@ -366,10 +381,13 @@ def place_one_fiber(sample_tets, mesh_cache, maxIter, lFiber,
             continue
         inside = point_in_any_tet(p2Fiber, mesh_cache)
         if inside:
-            return p1Fiber, p2Fiber, orienFiber, float(lFiber)
+            if fiber_segment_inside(p1Fiber, p2Fiber, mesh_cache):
+                return p1Fiber, p2Fiber, orienFiber, float(lFiber)
+            continue
 
         if allow_cut:
             cut = _try_cut_fiber(p1Fiber, p2Fiber, lFiber, mesh_cache)
             if cut is not None:
                 p2Cut, cutLen = cut
-                return p1Fiber, p2Cut, orienFiber, cutLen
+                if fiber_segment_inside(p1Fiber, p2Cut, mesh_cache):
+                    return p1Fiber, p2Cut, orienFiber, cutLen

@@ -514,8 +514,6 @@ def run_external_bundle(bundle_dir, mesh_only=False):
         except Exception as e:
             print(f"RF mapping failed: {e}")
 
-    allDiameters = np.concatenate((np.array([0.0] * int(len(allNodes) - len(parDiameterList))), parDiameterList))
-
     reinf_result = None
     if cfg["dataFilesGen"]:
         if verbose_on:

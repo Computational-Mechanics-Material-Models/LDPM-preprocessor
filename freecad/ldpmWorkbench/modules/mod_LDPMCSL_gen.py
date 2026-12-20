@@ -627,7 +627,8 @@ class gen_LDPMCSL_Class():
         return
 
     def IsActive(self):
-
+        """Here you can define if the command must be active or not (greyed) if certain conditions
+        are met or not. This function is optional."""
         return True
 
 Gui.addCommand("mod_LDPMCSL_gen", gen_LDPMCSL_Class())

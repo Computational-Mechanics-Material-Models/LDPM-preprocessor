@@ -22,6 +22,14 @@
 
 import numpy as np
 
+from freecad.ldpmWorkbench.generation.check_LDPMCSL_particleOverlap import (
+    ldpmBoundaryDiameter,
+)
+from freecad.ldpmWorkbench.generation.validate_LDPMCSL_subdivision import (
+    validate_LDPMCSL_facets,
+    validate_LDPMCSL_subdivision,
+)
+
 
 def gen_LDPMCSL_tesselation(allNodes,allTets,parDiameterList,minPar,geoName):
     
@@ -50,7 +58,8 @@ def gen_LDPMCSL_tesselation(allNodes,allTets,parDiameterList,minPar,geoName):
     """
 
     # Create diameters list (including fictitious edge particle diameters)
-    allDiameters = np.concatenate((np.array([1.1*minPar,]*\
+    boundaryDiameter = ldpmBoundaryDiameter(minPar)
+    allDiameters = np.concatenate((np.array([boundaryDiameter,]*\
         int(len(allNodes)-len(parDiameterList))),parDiameterList))
 
     # Definition of Edge Points [Coordinates1,....,Coordinates6]
@@ -101,6 +110,7 @@ def gen_LDPMCSL_tesselation(allNodes,allTets,parDiameterList,minPar,geoName):
     faceOffsetDistance = np.vstack(((faceNodalDistance[:,0] - allDiameters[(allTets[:,1]-1).astype(int)]/2)/2,\
         (faceNodalDistance[:,1] - allDiameters[(allTets[:,2]-1).astype(int)]/2)/2,\
         (faceNodalDistance[:,2] - allDiameters[(allTets[:,3]-1).astype(int)]/2)/2)).T
+    faceOffsetDistance = np.maximum(faceOffsetDistance, 0.0)
 
     facePoints = np.hstack(((allNodes[(allTets[:,1]-1).astype(int),:]-edgePoints[:,15:18])/\
         np.array([faceNodalDistance[:,0],]*3).T\
@@ -126,6 +136,7 @@ def gen_LDPMCSL_tesselation(allNodes,allTets,parDiameterList,minPar,geoName):
     faceOffsetDistance = np.vstack(((faceNodalDistance[:,0] - allDiameters[(allTets[:,3]-1).astype(int)]/2)/2,\
         (faceNodalDistance[:,1] - allDiameters[(allTets[:,2]-1).astype(int)]/2)/2,\
         (faceNodalDistance[:,2] - allDiameters[(allTets[:,0]-1).astype(int)]/2)/2)).T
+    faceOffsetDistance = np.maximum(faceOffsetDistance, 0.0)
 
     facePoints = np.hstack(((allNodes[(allTets[:,3]-1).astype(int),:]-edgePoints[:,3:6])/\
         np.array([faceNodalDistance[:,0],]*3).T\
@@ -151,6 +162,7 @@ def gen_LDPMCSL_tesselation(allNodes,allTets,parDiameterList,minPar,geoName):
     faceOffsetDistance = np.vstack(((faceNodalDistance[:,0] - allDiameters[(allTets[:,0]-1).astype(int)]/2)/2,\
         (faceNodalDistance[:,1] - allDiameters[(allTets[:,1]-1).astype(int)]/2)/2,\
         (faceNodalDistance[:,2] - allDiameters[(allTets[:,3]-1).astype(int)]/2)/2)).T
+    faceOffsetDistance = np.maximum(faceOffsetDistance, 0.0)
 
     facePoints = np.hstack(((allNodes[(allTets[:,0]-1).astype(int),:]-edgePoints[:,12:15])/\
         np.array([faceNodalDistance[:,0],]*3).T\
@@ -176,6 +188,7 @@ def gen_LDPMCSL_tesselation(allNodes,allTets,parDiameterList,minPar,geoName):
     faceOffsetDistance = np.vstack(((faceNodalDistance[:,0] - allDiameters[(allTets[:,2]-1).astype(int)]/2)/2,\
         (faceNodalDistance[:,1] - allDiameters[(allTets[:,1]-1).astype(int)]/2)/2,\
         (faceNodalDistance[:,2] - allDiameters[(allTets[:,0]-1).astype(int)]/2)/2)).T
+    faceOffsetDistance = np.maximum(faceOffsetDistance, 0.0)
 
     facePoints = np.hstack(((allNodes[(allTets[:,2]-1).astype(int),:]-edgePoints[:,0:3])/\
         np.array([faceNodalDistance[:,0],]*3).T\
@@ -203,6 +216,7 @@ def gen_LDPMCSL_tesselation(allNodes,allTets,parDiameterList,minPar,geoName):
         (tetNodalDistance[:,1] - allDiameters[(allTets[:,1]-1).astype(int)]/2)/2,\
         (tetNodalDistance[:,2] - allDiameters[(allTets[:,2]-1).astype(int)]/2)/2,\
         (tetNodalDistance[:,3] - allDiameters[(allTets[:,3]-1).astype(int)]/2)/2)).T
+    tetOffsetDistance = np.maximum(tetOffsetDistance, 0.0)
 
     tetPoints = np.hstack(((allNodes[(allTets[:,0]-1).astype(int),:]-face1Point)/\
         np.array([tetNodalDistance[:,0],]*3).T*\
@@ -223,6 +237,17 @@ def gen_LDPMCSL_tesselation(allNodes,allTets,parDiameterList,minPar,geoName):
 
     tetPoints = np.vstack((tetx,tety,tetz)).T
 
+    validate_LDPMCSL_subdivision(
+        allNodes,
+        allTets,
+        allDiameters,
+        edgePoints,
+        face1Point,
+        face2Point,
+        face3Point,
+        face4Point,
+        tetPoints,
+    )
 
     # Coordinates for each facet in each tet. Using facet indexing from Cusatis et al. (2011a)
     # Note that edges are defined as:
@@ -232,19 +257,6 @@ def gen_LDPMCSL_tesselation(allNodes,allTets,parDiameterList,minPar,geoName):
     # E4 = E23 or edgePoints[:,9:12]
     # E5 = E24 or edgePoints[:,12:15]
     # E6 = E34 or edgePoints[:,15:18]
-    facet1  = np.concatenate(([tetPoints,face3Point,edgePoints[:,0:3]]),axis=1)     #(T, F3, E1)
-    facet2  = np.concatenate(([tetPoints,face4Point,edgePoints[:,0:3]]),axis=1)     #(T, F4, E1)
-    facet3  = np.concatenate(([tetPoints,face2Point,edgePoints[:,3:6]]),axis=1)     #(T, F2, E2)
-    facet4  = np.concatenate(([tetPoints,face4Point,edgePoints[:,3:6]]),axis=1)     #(T, F4, E2)
-    facet5  = np.concatenate(([tetPoints,face2Point,edgePoints[:,6:9]]),axis=1)     #(T, F2, E3)
-    facet6  = np.concatenate(([tetPoints,face3Point,edgePoints[:,6:9]]),axis=1)     #(T, F3, E3)
-    facet7  = np.concatenate(([tetPoints,face1Point,edgePoints[:,9:12]]),axis=1)    #(T, F1, E4)
-    facet8  = np.concatenate(([tetPoints,face4Point,edgePoints[:,9:12]]),axis=1)    #(T, F4, E4)
-    facet9  = np.concatenate(([tetPoints,face1Point,edgePoints[:,12:15]]),axis=1)   #(T, F1, E5)
-    facet10 = np.concatenate(([tetPoints,face3Point,edgePoints[:,12:15]]),axis=1)   #(T, F3, E5)
-    facet11 = np.concatenate(([tetPoints,face1Point,edgePoints[:,15:18]]),axis=1)   #(T, F1, E6)
-    facet12 = np.concatenate(([tetPoints,face2Point,edgePoints[:,15:18]]),axis=1)   #(T, F2, E6)
-
 
     # Old version below. Keep for historical purposes for now.
     #facet1  = np.concatenate(([tetPoints,face1Point,edgePoints[:,9:12]]),axis=1)
@@ -262,27 +274,16 @@ def gen_LDPMCSL_tesselation(allNodes,allTets,parDiameterList,minPar,geoName):
 
     facetPointData = np.concatenate(([tetPoints,face1Point,face2Point,face3Point,face4Point,edgePoints[:,0:3],edgePoints[:,3:6],edgePoints[:,6:9],edgePoints[:,9:12],edgePoints[:,12:15],edgePoints[:,15:18]]),axis=0)
 
-    # Cell data for each facet in each tet
-    facetCellData1  = np.vstack((np.arange(1,len(tetPoints)+1),np.arange(len(tetPoints)+1,2*len(tetPoints)+1),np.arange(8*len(tetPoints)+1,9*len(tetPoints)+1))).T
-    facetCellData2  = np.vstack((np.arange(1,len(tetPoints)+1),np.arange(len(tetPoints)+1,2*len(tetPoints)+1),np.arange(9*len(tetPoints)+1,10*len(tetPoints)+1))).T
-    facetCellData3  = np.vstack((np.arange(1,len(tetPoints)+1),np.arange(len(tetPoints)+1,2*len(tetPoints)+1),np.arange(10*len(tetPoints)+1,11*len(tetPoints)+1))).T
-    facetCellData4  = np.vstack((np.arange(1,len(tetPoints)+1),np.arange(2*len(tetPoints)+1,3*len(tetPoints)+1),np.arange(6*len(tetPoints)+1,7*len(tetPoints)+1))).T
-    facetCellData5  = np.vstack((np.arange(1,len(tetPoints)+1),np.arange(2*len(tetPoints)+1,3*len(tetPoints)+1),np.arange(7*len(tetPoints)+1,8*len(tetPoints)+1))).T
-    facetCellData6  = np.vstack((np.arange(1,len(tetPoints)+1),np.arange(2*len(tetPoints)+1,3*len(tetPoints)+1),np.arange(10*len(tetPoints)+1,11*len(tetPoints)+1))).T
-    facetCellData7  = np.vstack((np.arange(1,len(tetPoints)+1),np.arange(3*len(tetPoints)+1,4*len(tetPoints)+1),np.arange(5*len(tetPoints)+1,6*len(tetPoints)+1))).T
-    facetCellData8  = np.vstack((np.arange(1,len(tetPoints)+1),np.arange(3*len(tetPoints)+1,4*len(tetPoints)+1),np.arange(7*len(tetPoints)+1,8*len(tetPoints)+1))).T
-    facetCellData9  = np.vstack((np.arange(1,len(tetPoints)+1),np.arange(3*len(tetPoints)+1,4*len(tetPoints)+1),np.arange(9*len(tetPoints)+1,10*len(tetPoints)+1))).T
-    facetCellData10 = np.vstack((np.arange(1,len(tetPoints)+1),np.arange(4*len(tetPoints)+1,5*len(tetPoints)+1),np.arange(5*len(tetPoints)+1,6*len(tetPoints)+1))).T
-    facetCellData11 = np.vstack((np.arange(1,len(tetPoints)+1),np.arange(4*len(tetPoints)+1,5*len(tetPoints)+1),np.arange(6*len(tetPoints)+1,7*len(tetPoints)+1))).T
-    facetCellData12 = np.vstack((np.arange(1,len(tetPoints)+1),np.arange(4*len(tetPoints)+1,5*len(tetPoints)+1),np.arange(8*len(tetPoints)+1,9*len(tetPoints)+1))).T
-
-    facetCellData = np.concatenate(([facetCellData1,facetCellData2,facetCellData3,facetCellData4,facetCellData5,facetCellData6,\
-        facetCellData7,facetCellData8,facetCellData9,facetCellData10,facetCellData11,facetCellData12]),axis=0)-1
-
-
-    # Combination of nonrepeating facets for general tet (12)
-    tetFacets = np.concatenate(([facet1,facet2,facet3,facet4,facet5,facet6,\
-        facet7,facet8,facet9,facet10,facet11,facet12]),axis=1)
+    blocks = np.array([
+        [0, 3, 5], [0, 4, 5], [0, 2, 6], [0, 4, 6],
+        [0, 2, 7], [0, 3, 7], [0, 1, 8], [0, 4, 8],
+        [0, 1, 9], [0, 3, 9], [0, 1, 10], [0, 2, 10],
+    ], dtype=np.int64)
+    n_tets = len(tetPoints)
+    tet_ids = np.arange(n_tets, dtype=np.int64)
+    conn = tet_ids[:, None, None] + n_tets * blocks[None, :, :]
+    tetFacets = facetPointData[conn].reshape(n_tets, 108)
+    facetCellData = conn.reshape(-1, 3)
     facets = tetFacets.reshape(-1,9)
 
     threes = 3*np.array([np.ones((len(facets)))]).T
@@ -306,6 +307,8 @@ def gen_LDPMCSL_tesselation(allNodes,allTets,parDiameterList,minPar,geoName):
     # Calculate the normal of each facet
     facetNormals = np.cross(vectorAB,vectorAC)/np.array([np.linalg.norm\
         (np.cross(vectorAB,vectorAC),axis=1),]*3).T
+
+    validate_LDPMCSL_facets(facetAreas, facetNormals)
 
     # Specify tet-node connectivity for facets (i.e. facet 0 connected by node 0 and 1)
     tetn1 = [0,0,0,0,0,0,1,1,1,1,2,2]

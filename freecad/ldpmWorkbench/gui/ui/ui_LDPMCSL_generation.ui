@@ -222,7 +222,7 @@
          </property>
         </widget>
        </item>
-       <item row="4" column="0" rowspan="2" colspan="3" alignment="Qt::AlignHCenter">
+       <item row="4" column="0" rowspan="3" colspan="3" alignment="Qt::AlignHCenter">
         <layout class="QGridLayout" name="generationButtonsGrid">
          <item row="0" column="0">
           <widget class="QPushButton" name="generateFast">
@@ -239,14 +239,14 @@
             </size>
            </property>
            <property name="text">
-            <string>Model Generation</string>
+            <string>Run Model Generation</string>
            </property>
            <property name="autoDefault">
             <bool>false</bool>
            </property>
           </widget>
          </item>
-         <item row="0" column="1">
+         <item row="1" column="0">
           <widget class="QPushButton" name="externalGenerate">
            <property name="enabled">
             <bool>true</bool>
@@ -264,14 +264,64 @@
             </size>
            </property>
            <property name="text">
-            <string>External Model Generation</string>
+            <string>Create External Package</string>
            </property>
            <property name="autoDefault">
             <bool>false</bool>
            </property>
           </widget>
          </item>
-         <item row="1" column="0">
+         <item row="0" column="1">
+          <widget class="QPushButton" name="runExternal">
+           <property name="enabled">
+            <bool>true</bool>
+           </property>
+           <property name="sizePolicy">
+            <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
+             <horstretch>0</horstretch>
+             <verstretch>0</verstretch>
+            </sizepolicy>
+           </property>
+           <property name="minimumSize">
+            <size>
+             <width>100</width>
+             <height>20</height>
+            </size>
+           </property>
+           <property name="text">
+            <string>Run External Generation</string>
+           </property>
+           <property name="autoDefault">
+            <bool>false</bool>
+           </property>
+          </widget>
+         </item>
+         <item row="1" column="1">
+          <widget class="QPushButton" name="createGpuPackage">
+           <property name="enabled">
+            <bool>true</bool>
+           </property>
+           <property name="sizePolicy">
+            <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
+             <horstretch>0</horstretch>
+             <verstretch>0</verstretch>
+            </sizepolicy>
+           </property>
+           <property name="minimumSize">
+            <size>
+             <width>100</width>
+             <height>20</height>
+            </size>
+           </property>
+           <property name="text">
+            <string>Create GPU Package</string>
+           </property>
+           <property name="autoDefault">
+            <bool>false</bool>
+           </property>
+          </widget>
+         </item>
+         <item row="2" column="0">
           <widget class="QPushButton" name="generate">
            <property name="sizePolicy">
             <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
@@ -293,7 +343,7 @@
            </property>
           </widget>
          </item>
-         <item row="1" column="1">
+         <item row="2" column="1">
           <widget class="QPushButton" name="writePara">
            <property name="enabled">
             <bool>true</bool>

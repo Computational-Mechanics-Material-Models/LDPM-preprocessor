@@ -22,8 +22,12 @@
 import numpy as np
 
 
+def ldpmBoundaryDiameter(minPar):
+    return 1.1 * minPar
+
+
 def check_LDPMCSL_particleOverlap(nodes, center, parDiameter, facePoints, binMin, binMax,
-    minPar, maxEdgeLength, parOffset, parDiameterList):
+    minPar, maxEdgeLength, parOffset, parDiameterList, boundaryDiameter=None):
 
     """
     Variables:
@@ -74,19 +78,14 @@ def check_LDPMCSL_particleOverlap(nodes, center, parDiameter, facePoints, binMin
     else:
         parOffsetDist = np.array([1])
 
-    # Check if the new particle is too close to the surface
-    if existingSurf.shape[0] > 0:
-        surfNodalDistance = np.linalg.norm(center - existingSurf, axis=1)
-        # Check if critically close to surface (within 1.5 particle radii)
-        criticalDistance = parDiameter/2 + 1.5 * minPar / 2
-        if (surfNodalDistance < criticalDistance).any():
-            # Particle is close to surface, needs inside check
-            return False, True
-        # Check if too close (overlapping)
-        if (surfNodalDistance - parDiameter/2 - 1.1 * minPar / 2 < 0).any():
-            return True, "NA"
-    else:
-        parSurfaceDist = np.array([1])
+    if boundaryDiameter is None:
+        boundaryDiameter = ldpmBoundaryDiameter(minPar)
 
-    # Particle is not overlapping and not critically close to surface
+    if existingSurf.shape[0] > 0:
+        distances = np.linalg.norm(center - existingSurf, axis=1)
+        if (distances < parDiameter/2 + boundaryDiameter/2).any():
+            return True, "NA"
+        criticalDistance = parDiameter/2 + 0.75*minPar
+        if (distances < criticalDistance).any():
+            return False, True
     return False, False
