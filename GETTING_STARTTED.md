@@ -365,7 +365,7 @@ Contents: [Status](#ldpm-generation-status) · [Output Directory](#ldpm-output-d
 
 The buttons are arranged in three rows:
 
-| Row | Left | Right |
+| | | |
 |---|---|---|
 | 1 | Run Model Generation | Run External Generation |
 | 2 | Create External Package | Create GPU Package |
@@ -626,7 +626,7 @@ Contents: [Status](#pldpm-generation-status) · [Output Directory](#pldpm-output
 
 The buttons are arranged in three rows:
 
-| Row | Left | Right |
+| | | |
 |---|---|---|
 | 1 | Run Model Generation | Run External Generation |
 | 2 | Create External Package | Create GPU Package |
@@ -1078,7 +1078,7 @@ Contents: [Status](#3dcp-generation-status) · [Output Directory](#3dcp-output-d
 
 The buttons are arranged in three rows:
 
-| Row | Left | Right |
+| | | |
 |---|---|---|
 | 1 | Run Model Generation | Run External Generation |
 | 2 | Create External Package | Create GPU Package |
