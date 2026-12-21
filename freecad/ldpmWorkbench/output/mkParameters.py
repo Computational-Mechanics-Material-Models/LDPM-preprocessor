@@ -80,7 +80,8 @@ def mkParameters(self, elementSet, tempPath, module=None):
             particlePhaseMode, phaseMinPar, phaseMaxPar, phaseOffsetCoefList,\
             periodicToggle,particleOffsetCoef,\
             outDir, dataFilesGen, visFilesGen, singleTetGen, modelType,\
-            orientationPathType_sweep3dp, orientationPathSketchName_sweep3dp, orientationSegmentLength_sweep3dp] = read_LDPMCSL_inputs(self.form)
+            orientationPathType_sweep3dp, orientationPathSketchName_sweep3dp, orientationSegmentLength_sweep3dp,\
+            boundaryDiameterCoef, boundaryReject] = read_LDPMCSL_inputs(self.form)
         interlayer_params = read_interlayer_inputs(self.form) if write_interlayer else None
         reinf_cwpar = reinforcement_cwpar_values(self.form) if write_reinforcement else None
         rf_params = (
@@ -278,6 +279,8 @@ def mkParameters(self, elementSet, tempPath, module=None):
                 f.write("periodicToggle = " + periodicToggle + "\n")
 
             f.write("particleOffsetCoef = " + str(particleOffsetCoef) + "\n")
+            f.write("boundaryDiameterCoef = " + str(boundaryDiameterCoef) + "\n")
+            f.write("boundaryReject = " + str(boundaryReject) + "\n")
             f.write("dataFilesGen = " + str(dataFilesGen) + "\n")
             f.write("visFilesGen = " + str(visFilesGen) + "\n")
             f.write("singleTetGen = " + str(singleTetGen) + "\n")

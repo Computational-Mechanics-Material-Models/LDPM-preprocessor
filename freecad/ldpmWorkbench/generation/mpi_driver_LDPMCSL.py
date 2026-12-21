@@ -28,6 +28,7 @@ if _WORKBENCH_ROOT not in sys.path:
 
 from freecad.ldpmWorkbench.generation.domain_decomposition import decompose_domain
 from freecad.ldpmWorkbench.generation.gen_particle import gen_particle
+from freecad.ldpmWorkbench.input.read_LDPMCSL_inputs import resolve_boundary_diameter, boundary_reject_enabled
 
 
 def _local_pool(myNodes, myDiam, haloNodes, haloDiam):
@@ -36,6 +37,14 @@ def _local_pool(myNodes, myDiam, haloNodes, haloDiam):
     if len(myNodes) == 0:
         return haloNodes, haloDiam
     return np.vstack([myNodes, haloNodes]), np.concatenate([myDiam, haloDiam])
+
+
+def _overlaps_neighbors(node, parDiameter, haloNodes, haloDiam, parOffset):
+    if len(haloNodes) == 0:
+        return False
+    dist = np.linalg.norm(haloNodes - np.asarray(node, dtype=float).reshape(1, 3), axis=1)
+    gap = dist - parDiameter / 2.0 - haloDiam / 2.0 - parOffset
+    return bool((gap < 0.0).any())
 
 
 def _sync_halo(comm, block, neighbor_ranks, placedNodes, placedDiam):
@@ -62,7 +71,9 @@ def _sync_halo(comm, block, neighbor_ranks, placedNodes, placedDiam):
 def run_mpi_particle_generation(minC, maxC, meshVertices, meshTets, surfaceNodes,
                                 parDiameterList, coord1, coord2, coord3, coord4,
                                 maxIter, minPar, maxPar, parOffset, maxEdgeLength,
-                                max_dist, syncEvery=25, verbose=False):
+                                max_dist, syncEvery=1, verbose=False,
+                                boundaryDiameter=None, boundaryReject=False,
+                                surfaceFaces=None):
 
     comm = MPI.COMM_WORLD
     rank = comm.Get_rank()
@@ -71,6 +82,10 @@ def run_mpi_particle_generation(minC, maxC, meshVertices, meshTets, surfaceNodes
     np.random.seed(42 + rank)
 
     haloWidth = maxPar + parOffset
+    if boundaryDiameter is None:
+        boundaryDiameter = resolve_boundary_diameter(1.1, minPar)
+    if not isinstance(boundaryReject, bool):
+        boundaryReject = boundary_reject_enabled(boundaryReject)
     parDiameterList = np.asarray(parDiameterList, dtype=float)
 
     if rank == 0:
@@ -102,35 +117,65 @@ def run_mpi_particle_generation(minC, maxC, meshVertices, meshTets, surfaceNodes
     newMaxIter0 = 50
     failedCount = 0
     haveTets = len(myTets) > 0
-    placeMaxIter = min(int(maxIter), 500)
+    placeMaxIter = min(int(maxIter), 10000)
 
     maxLocal = comm.allreduce(len(myDiamList), op=MPI.MAX)
+    if rank == 0:
+        print("MPI placement: %d particles on %d ranks" % (len(parDiameterList), size), flush=True)
 
     for i in range(maxLocal):
-        if i < len(myDiamList) and haveTets:
-            parDiameter = float(myDiamList[i])
-            poolNodes, poolDiam = _local_pool(placedNodes, placedDiam, haloNodes, haloDiam)
-            newMaxIter = newMaxIter0
-
-            try:
-                [newMaxIter, node, iterReq] = gen_particle(
-                    surfaceNodes, parDiameter, meshVertices, myTets,
-                    newMaxIter, placeMaxIter, minPar, maxPar, parOffset,
-                    poolDiam, myCoord1, myCoord2, myCoord3, myCoord4,
-                    maxEdgeLength, max_dist, poolNodes, quiet=True
-                )
-                placedNodes = np.vstack([placedNodes, node]) if len(placedNodes) else np.asarray(node)
-                placedDiam = np.append(placedDiam, parDiameter)
-            except RuntimeError:
-                failedCount += 1
-            if verbose and ((i + 1) % 100 == 0 or (i + 1) == len(myDiamList)):
-                print("rank %d: particle %d/%d, failed %d" % (rank, i + 1, len(myDiamList), failedCount), flush=True)
-        elif i < len(myDiamList):
+        accepted = False
+        placing = i < len(myDiamList) and haveTets
+        if i < len(myDiamList) and not haveTets:
             failedCount += 1
 
-        if (i + 1) % syncEvery == 0:
+        while True:
+            placed_now = False
+            if placing and not accepted:
+                parDiameter = float(myDiamList[i])
+                poolNodes, poolDiam = _local_pool(placedNodes, placedDiam, haloNodes, haloDiam)
+                newMaxIter = newMaxIter0
+
+                try:
+                    [newMaxIter, node, iterReq] = gen_particle(
+                        surfaceNodes, parDiameter, meshVertices, myTets,
+                        newMaxIter, placeMaxIter, minPar, maxPar, parOffset,
+                        poolDiam, myCoord1, myCoord2, myCoord3, myCoord4,
+                        maxEdgeLength, max_dist, poolNodes, quiet=True,
+                        boundaryDiameter=boundaryDiameter, boundaryReject=boundaryReject,
+                        surfaceFaces=surfaceFaces
+                    )
+                    placedNodes = np.vstack([placedNodes, node]) if len(placedNodes) else np.asarray(node)
+                    placedDiam = np.append(placedDiam, parDiameter)
+                    placed_now = True
+                except RuntimeError:
+                    failedCount += 1
+                    placing = False
+
             haloNodes, haloDiam = _sync_halo(
                 comm, block, neighbor_ranks, placedNodes, placedDiam)
+
+            conflict = False
+            if placed_now:
+                if _overlaps_neighbors(
+                    placedNodes[-1], placedDiam[-1], haloNodes, haloDiam, parOffset
+                ):
+                    placedNodes = placedNodes[:-1] if len(placedNodes) > 1 else np.zeros((0, 3))
+                    placedDiam = placedDiam[:-1] if len(placedDiam) > 1 else np.zeros(0)
+                    conflict = True
+                else:
+                    accepted = True
+
+            if comm.allreduce(1 if conflict else 0, op=MPI.MAX) == 0:
+                break
+
+        if rank == 0 and ((i + 1) % 10 == 0 or (i + 1) == maxLocal):
+            placedNow = comm.reduce(len(placedDiam), op=MPI.SUM, root=0)
+            failedNow = comm.reduce(failedCount, op=MPI.SUM, root=0)
+            print("MPI placement: %d/%d, placed %d, failed %d" % (i + 1, maxLocal, placedNow, failedNow), flush=True)
+        elif rank != 0 and ((i + 1) % 10 == 0 or (i + 1) == maxLocal):
+            comm.reduce(len(placedDiam), op=MPI.SUM, root=0)
+            comm.reduce(failedCount, op=MPI.SUM, root=0)
 
     haloNodes, haloDiam = _sync_halo(
         comm, block, neighbor_ranks, placedNodes, placedDiam)
@@ -171,7 +216,7 @@ def _resolve_bundle_dir(argv):
 
 def _load_mesh(bundle):
     needed = [
-        "meshVertices.npy", "meshTets.npy", "surfaceNodes.npy",
+        "meshVertices.npy", "meshTets.npy", "surfaceNodes.npy", "surfaceFaces.npy",
         "coord1.npy", "coord2.npy", "coord3.npy", "coord4.npy",
     ]
     missing = [n for n in needed if not (bundle / n).is_file()]
@@ -183,6 +228,7 @@ def _load_mesh(bundle):
         np.load(bundle / "meshVertices.npy"),
         np.load(bundle / "meshTets.npy"),
         np.load(bundle / "surfaceNodes.npy"),
+        np.load(bundle / "surfaceFaces.npy"),
         np.load(bundle / "coord1.npy"),
         np.load(bundle / "coord2.npy"),
         np.load(bundle / "coord3.npy"),
@@ -230,7 +276,7 @@ def _write_particle_outputs(bundle, nodes, diams, volFracPar=None, parVolTotal=N
         np.save(bundle / "parVolTotal.npy", parVolTotal)
 
 
-def run_from_bundle(bundle_dir, syncEvery=25):
+def run_from_bundle(bundle_dir, syncEvery=1):
     comm = MPI.COMM_WORLD
     rank = comm.Get_rank()
     bundle = Path(bundle_dir).resolve()
@@ -244,7 +290,7 @@ def run_from_bundle(bundle_dir, syncEvery=25):
         with open(manifest_path, "r", encoding="utf-8") as f:
             cfg = json.load(f)
         verbose = True
-        meshVertices, meshTets, surfaceNodes, coord1, coord2, coord3, coord4 = _load_mesh(bundle)
+        meshVertices, meshTets, surfaceNodes, surfaceFaces, coord1, coord2, coord3, coord4 = _load_mesh(bundle)
 
         diam_path = bundle / "parDiameterList.npy"
         volFracPar = None
@@ -252,15 +298,16 @@ def run_from_bundle(bundle_dir, syncEvery=25):
         if diam_path.is_file():
             parDiameterList = np.load(diam_path)
             if verbose:
-                print("Loaded %d diameters" % len(parDiameterList))
+                print("Loaded %d diameters" % len(parDiameterList), flush=True)
         else:
             parDiameterList, volFracPar, parVolTotal = _build_diameter_list(cfg, verbose)
             np.save(diam_path, parDiameterList)
             if verbose:
-                print("Built %d diameters" % len(parDiameterList))
+                print("Built %d diameters" % len(parDiameterList), flush=True)
 
         extra = dict(
             meshVertices=meshVertices, meshTets=meshTets, surfaceNodes=surfaceNodes,
+            surfaceFaces=surfaceFaces,
             coord1=coord1, coord2=coord2, coord3=coord3, coord4=coord4,
             parDiameterList=parDiameterList, volFracPar=volFracPar, parVolTotal=parVolTotal,
             verbose=verbose,
@@ -283,13 +330,16 @@ def run_from_bundle(bundle_dir, syncEvery=25):
         max_dist=float(cfg["max_dist"]),
         syncEvery=syncEvery,
         verbose=extra["verbose"],
+        boundaryDiameter=float(cfg["boundaryDiameter"]) if "boundaryDiameter" in cfg else resolve_boundary_diameter(cfg.get("boundaryDiameterCoef", cfg.get("boundaryParDiameter", 1.1)), cfg["minPar_sim"]),
+        boundaryReject=boundary_reject_enabled(cfg.get("boundaryReject", "Off")),
+        surfaceFaces=extra["surfaceFaces"],
     )
 
     if rank == 0:
         _write_particle_outputs(
             bundle, finalNodes, finalDiam,
             extra["volFracPar"], extra["parVolTotal"])
-        print("Placed %d particles, %d failed" % (len(finalDiam), totalFailed))
+        print("Placed %d particles, %d failed" % (len(finalDiam), totalFailed), flush=True)
 
     return finalNodes, finalDiam, totalFailed
 

@@ -22,16 +22,13 @@
 
 import numpy as np
 
-from freecad.ldpmWorkbench.generation.check_LDPMCSL_particleOverlap import (
-    ldpmBoundaryDiameter,
-)
 from freecad.ldpmWorkbench.generation.validate_LDPMCSL_subdivision import (
     validate_LDPMCSL_facets,
     validate_LDPMCSL_subdivision,
 )
 
 
-def gen_LDPMCSL_tesselation(allNodes,allTets,parDiameterList,minPar,geoName):
+def gen_LDPMCSL_tesselation(allNodes,allTets,parDiameterList,minPar,geoName, boundaryDiameter=None):
     
     """
     Variable List:
@@ -57,8 +54,8 @@ def gen_LDPMCSL_tesselation(allNodes,allTets,parDiameterList,minPar,geoName):
     --------------------------------------------------------------------------
     """
 
-    # Create diameters list (including fictitious edge particle diameters)
-    boundaryDiameter = ldpmBoundaryDiameter(minPar)
+    if boundaryDiameter is None:
+        boundaryDiameter = 1.1*minPar
     allDiameters = np.concatenate((np.array([boundaryDiameter,]*\
         int(len(allNodes)-len(parDiameterList))),parDiameterList))
 

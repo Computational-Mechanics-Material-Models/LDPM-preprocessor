@@ -122,7 +122,7 @@ from freecad.ldpmWorkbench.generation.sort_multiMat_mat                 import s
 from freecad.ldpmWorkbench.input.read_ctScan_file                       import read_ctScan_file
 from freecad.ldpmWorkbench.input.read_interlayer_inputs            import read_interlayer_inputs
 from freecad.ldpmWorkbench.input.read_reinforcement_inputs         import read_reinforcement_inputs
-from freecad.ldpmWorkbench.input.read_LDPMCSL_inputs                    import read_LDPMCSL_inputs, read_rf_generation_inputs
+from freecad.ldpmWorkbench.input.read_LDPMCSL_inputs                    import read_LDPMCSL_inputs, read_rf_generation_inputs, resolve_boundary_diameter, boundary_reject_enabled
 from freecad.ldpmWorkbench.input.read_LDPMCSL_tetgen                    import read_LDPMCSL_tetgen
 from freecad.ldpmWorkbench.input.read_multiMat_file                     import read_multiMat_file
 
@@ -459,6 +459,7 @@ def launch_external_package(package_dir):
         return False
     env = os.environ.copy()
     env["LDPM_PYTHON"] = python
+    env["PYTHONUNBUFFERED"] = "1"
     log_file = open(package_dir / "external_generation.log", "w", encoding="utf-8")
     popen_kwargs = {
         "cwd": str(package_dir),
@@ -511,7 +512,8 @@ def driver_LDPMCSL(self, runMode, tempPath):
         particlePhaseMode, phaseMinPar, phaseMaxPar, phaseOffsetCoefList,\
         periodicToggle,particleOffsetCoef,\
         outDir, dataFilesGen, visFilesGen, singleTetGen, modelType,\
-        orientationPathType_sweep3dp, orientationPathSketchName_sweep3dp, orientationSegmentLength_sweep3dp] = read_LDPMCSL_inputs(self.form)
+        orientationPathType_sweep3dp, orientationPathSketchName_sweep3dp, orientationSegmentLength_sweep3dp,\
+        boundaryDiameterCoef, boundaryReject] = read_LDPMCSL_inputs(self.form)
 
     interlayer_params = read_interlayer_inputs(self.form)
     try:
@@ -734,6 +736,8 @@ def driver_LDPMCSL(self, runMode, tempPath):
             phaseFillerDensity = [d * (1.0E+12) for d in phaseFillerDensity]
 
         parOffset = particleOffsetCoef * minPar_sim
+        boundaryDiameter = resolve_boundary_diameter(boundaryDiameterCoef, minPar_sim)
+        boundaryRejectOn = boundary_reject_enabled(boundaryReject)
 
         shape = genGeo.Shape if hasattr(genGeo, "Shape") else None
         if shape is None:
@@ -822,6 +826,9 @@ def driver_LDPMCSL(self, runMode, tempPath):
             "numIncrements": numIncrements,
             "maxIter": maxIter,
             "parOffset": parOffset,
+            "boundaryDiameterCoef": boundaryDiameterCoef,
+            "boundaryDiameter": boundaryDiameter,
+            "boundaryReject": boundaryReject,
             "maxEdgeLength": maxEdgeLength,
             "max_dist": max_dist,
             "minPar_sim": minPar_sim,
@@ -1212,6 +1219,8 @@ def driver_LDPMCSL(self, runMode, tempPath):
 
     # Basic Calcs
     parOffset = particleOffsetCoef*minPar_sim # using simulation particle size instead of experimental size for offset
+    boundaryDiameter = resolve_boundary_diameter(boundaryDiameterCoef, minPar_sim)
+    boundaryRejectOn = boundary_reject_enabled(boundaryReject)
 
     
     # Store coordinates of meshTets in new format
@@ -1251,6 +1260,7 @@ def driver_LDPMCSL(self, runMode, tempPath):
         np.save(tempPath + "meshVertices.npy", meshVertices)
         np.save(tempPath + "meshTets.npy", meshTets)
         np.save(tempPath + "surfaceNodes.npy", surfaceNodes)
+        np.save(tempPath + "surfaceFaces.npy", surfaceFaces)
 
         gen_ui.statusWindow.setText("Status: Starting particle generation...")
         try:
@@ -1280,6 +1290,8 @@ def driver_LDPMCSL(self, runMode, tempPath):
                 particlePhaseMode in (2, 3),
                 interfaceRegions=interfaceRegions,
                 pathSegments=pathSegments,
+                boundaryDiameter=boundaryDiameter,
+                boundaryReject=boundaryRejectOn,
             )
             
             gen_ui.statusWindow.setText("Status: Particle generation completed!")
@@ -1553,7 +1565,9 @@ def driver_LDPMCSL(self, runMode, tempPath):
                         [newMaxIter, node, iterReq, pid] = gen_LDPMCSL_subParticle(
                             surfaceNodes, grainsDiameterList[x], meshVertices, meshTets, newMaxIter, maxIter, placeMin, placeMax,
                             phaseParOffset, parDiameterList, coord1, coord2, coord3, coord4, maxEdgeLength, max_dist, internalNodes,
-                            multiMatX, multiMatY, multiMatZ, multiMatRes, voxels, voxelIDs, minC, maxC)
+                            multiMatX, multiMatY, multiMatZ, multiMatRes, voxels, voxelIDs, minC, maxC,
+                            boundaryDiameter=boundaryDiameter, boundaryReject=boundaryRejectOn,
+                            surfaceFaces=surfaceFaces)
                         internalNodes[node_offset + write_idx, :] = node
                         particleID[node_offset + write_idx] = pid
                         placed.append(grainsDiameterList[x])
@@ -1666,7 +1680,8 @@ def driver_LDPMCSL(self, runMode, tempPath):
                                                         meshVertices, meshTets, coord1, coord2, coord3, coord4,
                                                         newMaxIter, maxIter, minPar_sim, maxPar_sim, parOffset,
                                                         verbose, parDiameterList, maxEdgeLength, max_dist, 
-                                                        internalNodes.copy(), parDiam)
+                                                        internalNodes.copy(), parDiam,
+                                                        boundaryDiameter, boundaryRejectOn, surfaceFaces)
                                 futures.append(future)
                             
                             outputMPI = [future.result() for future in futures]
@@ -1694,7 +1709,9 @@ def driver_LDPMCSL(self, runMode, tempPath):
                                             [newMaxIter,node,iterReq] = gen_particle(surfaceNodes,\
                                                 parDiameterList[particlesPlaced+x], meshVertices, \
                                                 meshTets,newMaxIter,maxIter,minPar_sim,\
-                                                maxPar_sim,parOffset,parDiameterList,coord1,coord2,coord3,coord4,maxEdgeLength,max_dist,internalNodes)
+                                                maxPar_sim,parOffset,parDiameterList,coord1,coord2,coord3,coord4,maxEdgeLength,max_dist,internalNodes,
+                                                boundaryDiameter=boundaryDiameter, boundaryReject=boundaryRejectOn,
+                                                surfaceFaces=surfaceFaces)
                                             internalNodes[particlesPlaced+x,:] = node[0,:]
                                         except RuntimeError:
                                             internalNodes[particlesPlaced+x,:] = np.array([maxC[0]*1000, maxC[1]*1000, maxC[2]*1000])
@@ -1734,7 +1751,9 @@ def driver_LDPMCSL(self, runMode, tempPath):
                 
                 try:
                     [newMaxIter,node,iterReq] = gen_particle(surfaceNodes,parDiameterList[x],meshVertices,meshTets,newMaxIter,maxIter,minPar_sim,maxPar_sim,\
-                        parOffset,parDiameterList,coord1,coord2,coord3,coord4,maxEdgeLength,max_dist,internalNodes)
+                        parOffset,parDiameterList,coord1,coord2,coord3,coord4,maxEdgeLength,max_dist,internalNodes,
+                        boundaryDiameter=boundaryDiameter, boundaryReject=boundaryRejectOn,
+                        surfaceFaces=surfaceFaces)
                         
                 except RuntimeError as e:
                     particles_skipped += 1
@@ -2135,7 +2154,7 @@ def driver_LDPMCSL(self, runMode, tempPath):
     
     try:
         [tetFacets,facetCenters,facetAreas,facetNormals,tetn1,tetn2,tetPoints,allDiameters,facetPointData,facetCellData] = \
-            gen_LDPMCSL_tesselation(allNodes,allTets,parDiameterList,minPar_sim,geoName)
+            gen_LDPMCSL_tesselation(allNodes,allTets,parDiameterList,minPar_sim,geoName, boundaryDiameter)
     finally:
         # Stop the monitoring thread
         tesselation_running[0] = False
@@ -2432,6 +2451,9 @@ def driver_LDPMCSL(self, runMode, tempPath):
 
         gen_ui.statusWindow.setText("Status: Writing particle data file.")
 
+
+        # Create diameters list (including zero edge particle diameters)
+        allDiameters = np.concatenate((np.array([boundaryDiameter,]*int(len(allNodes)-len(parDiameterList))),parDiameterList))
 
         # If data files requested, generate Particle Data File
         mkData_particles(allNodes,allDiameters,geoName,tempPath)

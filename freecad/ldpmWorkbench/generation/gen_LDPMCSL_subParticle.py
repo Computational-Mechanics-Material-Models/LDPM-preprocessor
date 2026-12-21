@@ -23,14 +23,15 @@
 import numpy as np
 import time
 
-from freecad.ldpmWorkbench.generation.check_LDPMCSL_particleOverlap    import check_LDPMCSL_particleOverlap, ldpmBoundaryDiameter
+from freecad.ldpmWorkbench.generation.check_LDPMCSL_particleOverlap    import check_LDPMCSL_particleOverlap
 from freecad.ldpmWorkbench.generation.check_LDPMCSL_particleInside     import check_LDPMCSL_particleInside
 
 
 def gen_LDPMCSL_subParticle(facePoints,parDiameter,\
     vertices,tets,newMaxIter,maxIter,minPar,maxPar,\
     parOffset,parDiameterList,coord1,coord2,coord3,coord4,maxEdgeLength,max_dist,nodes,\
-    multiMatX,multiMatY,multiMatZ,multiMatRes,multiMatVoxels,voxelIDs,minC,maxC, quiet=False):
+    multiMatX,multiMatY,multiMatZ,multiMatRes,multiMatVoxels,voxelIDs,minC,maxC, quiet=False,
+    boundaryDiameter=None, boundaryReject=False, surfaceFaces=None):
 
     """
     Variables:
@@ -69,8 +70,8 @@ def gen_LDPMCSL_subParticle(facePoints,parDiameter,\
     # Generate random nodal location
     iterReq = 0
     attempts = 0
-    max_attempts_critical = 2500
-    max_time_seconds = 60
+    max_attempts_critical = 20000
+    max_time_seconds = 120
 
     start_time = time.time()
 
@@ -116,15 +117,16 @@ def gen_LDPMCSL_subParticle(facePoints,parDiameter,\
                 *(voxMax[2]-voxMin[2])+voxMin[2]]).T
             node = node[np.newaxis,:]           
 
-            # Obtain extents for floating bin
-            boundaryDiameter = ldpmBoundaryDiameter(minPar)
-            searchRadius = parDiameter/2 + max(maxPar/2 + parOffset, 0.75*minPar, boundaryDiameter/2)
-            binMin = node[0,:] - searchRadius
-            binMax = node[0,:] + searchRadius
+            if boundaryDiameter is None:
+                boundaryDiameter = 1.1 * minPar
+            searchPad = max(maxPar/2 + parOffset, 0.75*minPar, float(boundaryDiameter)/2)
+            binMin = node[0,:] - parDiameter/2 - searchPad
+            binMax = node[0,:] + parDiameter/2 + searchPad
 
             # Check if particle overlapping any existing particles or bad nodes
             overlap = check_LDPMCSL_particleOverlap(nodes,node,parDiameter,facePoints,binMin,\
-                binMax,minPar,maxEdgeLength,parOffset,parDiameterList)
+                binMax,minPar,maxEdgeLength,parOffset,parDiameterList, boundaryDiameter, boundaryReject,
+                surfaceFaces)
 
             # If does not overlap an existing particle set overlap[0] = False
             if overlap[0] == False:

@@ -43,12 +43,10 @@ from freecad.ldpmWorkbench.generation.gen_CSL_facetData import gen_CSL_facetData
 from freecad.ldpmWorkbench.generation.gen_LDPMCSL_tetrahedralization import (
     gen_LDPMCSL_tetrahedralization,
 )
-from freecad.ldpmWorkbench.generation.check_LDPMCSL_particleOverlap import (
-    ldpmBoundaryDiameter,
-)
 from freecad.ldpmWorkbench.generation.gen_LDPMCSL_tesselation import (
     gen_LDPMCSL_tesselation,
 )
+from freecad.ldpmWorkbench.input.read_LDPMCSL_inputs import resolve_boundary_diameter
 from freecad.ldpmWorkbench.input.read_LDPMCSL_tetgen import read_LDPMCSL_tetgen
 from freecad.ldpmWorkbench.output.mkData_LDPMCSL_edges import mkData_LDPMCSL_edges
 from freecad.ldpmWorkbench.output.mkData_LDPMCSL_faceFacets import mkData_LDPMCSL_faceFacets
@@ -561,7 +559,7 @@ def _write_model_outputs(bundle, cfg, verbose=False, fiber_results=None):
 
     allDiameters = np.concatenate(
         (
-            np.array([ldpmBoundaryDiameter(cfg["minPar_sim"])] * int(len(allNodes) - len(parDiameterList))),
+            np.array([(float(cfg["boundaryDiameter"]) if "boundaryDiameter" in cfg else resolve_boundary_diameter(cfg.get("boundaryDiameterCoef", cfg.get("boundaryParDiameter", 1.1)), cfg["minPar_sim"]))] * int(len(allNodes) - len(parDiameterList))),
             parDiameterList,
         )
     )
@@ -744,7 +742,8 @@ def run_from_bundle(bundle_dir, force_rebuild=False):
                 facetPointData,
                 facetCellData,
             ) = gen_LDPMCSL_tesselation(
-                allNodes, allTets, parDiameterList, cfg["minPar_sim"], geoName
+                allNodes, allTets, parDiameterList, cfg["minPar_sim"], geoName,
+                float(cfg["boundaryDiameter"]) if "boundaryDiameter" in cfg else resolve_boundary_diameter(cfg.get("boundaryDiameterCoef", cfg.get("boundaryParDiameter", 1.1)), cfg["minPar_sim"]),
             )
 
             n_nodes = len(allNodes)

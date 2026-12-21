@@ -104,6 +104,24 @@ def _form_with_attr(form, attr):
     return None
 
 
+def boundary_diameter_coef(choice):
+    text = str(choice).strip().lower().replace(" ", "")
+    if text in ("1.1d_min", "1.1dmin"):
+        return 1.1
+    try:
+        return float(choice)
+    except (TypeError, ValueError):
+        return 1.1
+
+
+def resolve_boundary_diameter(choice, minPar):
+    return boundary_diameter_coef(choice) * float(minPar)
+
+
+def boundary_reject_enabled(choice):
+    return str(choice).strip().lower() in ("on", "y", "yes", "true", "1")
+
+
 def read_rf_generation_inputs(form, job_plan=None, field_dir=None):
 
     num_samples = 1
@@ -622,6 +640,16 @@ def read_LDPMCSL_inputs(form):
         particleOffsetCoef = float(sum(offsets) / len(offsets)) if offsets else 0.2
     else:
         particleOffsetCoef = 0.2
+    boundaryForm = _form_with_attr(form, "boundaryDiameterCoef")
+    if boundaryForm is not None:
+        boundaryDiameterCoef = float(boundaryForm.boundaryDiameterCoef.value())
+    else:
+        boundaryDiameterCoef = 1.1
+    rejectForm = _form_with_attr(form, "boundaryReject")
+    if rejectForm is not None:
+        boundaryReject = str(rejectForm.boundaryReject.currentText()).strip() or "Off"
+    else:
+        boundaryReject = "Off"
 
 
     genForm = _form_with_attr(form, "outputDir")
@@ -661,4 +689,5 @@ def read_LDPMCSL_inputs(form):
         particlePhaseMode, phaseMinPar, phaseMaxPar, phaseOffsetCoefList,\
         periodicToggle,particleOffsetCoef,\
         outputDir, dataFilesGen, visFilesGen, singleTetGen, modelType,\
-        orientationPathType_sweep3dp, orientationPathSketchName_sweep3dp, orientationSegmentLength_sweep3dp
+        orientationPathType_sweep3dp, orientationPathSketchName_sweep3dp, orientationSegmentLength_sweep3dp,\
+        boundaryDiameterCoef, boundaryReject

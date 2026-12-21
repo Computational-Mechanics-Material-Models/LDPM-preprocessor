@@ -61,6 +61,7 @@ from freecad.ldpmWorkbench.generation.gen_particleparallel                      
 from freecad.ldpmWorkbench.generation.check_particleOverlapparallel                  import check_particleOverlapparallel
 from freecad.ldpmWorkbench.generation.gen_particle                                   import gen_particle
 from freecad.ldpmWorkbench.generation.gen_LDPMCSL_fibers                             import gen_LDPMCSL_fibers
+from freecad.ldpmWorkbench.input.read_LDPMCSL_inputs                                 import resolve_boundary_diameter, boundary_reject_enabled
 
 
 def configure_multiprocessing_for_freecad():
@@ -194,7 +195,7 @@ def gen_multiMat_phase_particle_list(
     )
 
 
-def gen_LDPMCSL_multiStep(tempPath, numCPU, numIncrements, maxIter, parOffset, maxEdgeLength, max_dist, minPar_sim, maxPar_sim,minPar_exp, maxPar_exp, sieveCurveDiameter, sieveCurvePassing, wcRatio, cementC, airFrac, fullerCoef, flyashC, silicaC, scmC, fillerC, flyashDensity, silicaDensity, scmDensity, fillerDensity, cementDensity, densityWater, multiMatToggle, aggFile, multiMatFile, grainAggMin, grainAggMax, grainAggFuller, grainAggSieveD, grainAggSieveP, grainBinderMin, grainBinderMax, grainBinderFuller, grainBinderSieveD, grainBinderSieveP, grainITZMin, grainITZMax, grainITZFuller, grainITZSieveD, grainITZSieveP, tetVolume, minC, maxC, verbose, fiberToggle, fiberFile, fiberDiameter, fiberLength, fiberVol, fiberOrientation1, fiberOrientation2, fiberOrientation3, fiberPref, fiberCutting, fiberIntersections, fiberOutputFiles, surfaceFaces, phaseMode=3, phaseMinPar=None, phaseMaxPar=None, phaseOffsetCoefList=None, phaseFillerContent=None, phaseFillerDensity=None, fillerOnlyPhases=False, interfaceRegions=None, pathSegments=None):
+def gen_LDPMCSL_multiStep(tempPath, numCPU, numIncrements, maxIter, parOffset, maxEdgeLength, max_dist, minPar_sim, maxPar_sim,minPar_exp, maxPar_exp, sieveCurveDiameter, sieveCurvePassing, wcRatio, cementC, airFrac, fullerCoef, flyashC, silicaC, scmC, fillerC, flyashDensity, silicaDensity, scmDensity, fillerDensity, cementDensity, densityWater, multiMatToggle, aggFile, multiMatFile, grainAggMin, grainAggMax, grainAggFuller, grainAggSieveD, grainAggSieveP, grainBinderMin, grainBinderMax, grainBinderFuller, grainBinderSieveD, grainBinderSieveP, grainITZMin, grainITZMax, grainITZFuller, grainITZSieveD, grainITZSieveP, tetVolume, minC, maxC, verbose, fiberToggle, fiberFile, fiberDiameter, fiberLength, fiberVol, fiberOrientation1, fiberOrientation2, fiberOrientation3, fiberPref, fiberCutting, fiberIntersections, fiberOutputFiles, surfaceFaces, phaseMode=3, phaseMinPar=None, phaseMaxPar=None, phaseOffsetCoefList=None, phaseFillerContent=None, phaseFillerDensity=None, fillerOnlyPhases=False, interfaceRegions=None, pathSegments=None, boundaryDiameter=None, boundaryReject=False):
 
     verbose_on = _verbose_on(verbose)
 
@@ -208,6 +209,9 @@ def gen_LDPMCSL_multiStep(tempPath, numCPU, numIncrements, maxIter, parOffset, m
         phaseFillerContent = []
     if phaseFillerDensity is None:
         phaseFillerDensity = []
+    if boundaryDiameter is None:
+        boundaryDiameter = resolve_boundary_diameter(1.1, minPar_sim)
+    boundaryReject = boundary_reject_enabled(boundaryReject) if not isinstance(boundaryReject, bool) else boundaryReject
 
     if not verbose_on:
         _emit_progress("External: loading mesh data...", verbose_on)
@@ -419,7 +423,9 @@ def gen_LDPMCSL_multiStep(tempPath, numCPU, numIncrements, maxIter, parOffset, m
                         [newMaxIter, node, iterReq, pid] = gen_LDPMCSL_subParticle(
                             surfaceNodes, grainsDiameterList[x], meshVertices, meshTets, newMaxIter, maxIter, placeMin, placeMax,
                             phaseParOffset, parDiameterList, coord1, coord2, coord3, coord4, maxEdgeLength, max_dist, internalNodes,
-                            multiMatX, multiMatY, multiMatZ, multiMatRes, voxels, voxelIDs, minC, maxC)
+                            multiMatX, multiMatY, multiMatZ, multiMatRes, voxels, voxelIDs, minC, maxC,
+                            boundaryDiameter=boundaryDiameter, boundaryReject=boundaryReject,
+                            surfaceFaces=surfaceFaces)
                         internalNodes[node_offset + write_idx, :] = node
                         particleID[node_offset + write_idx] = pid
                         placed.append(grainsDiameterList[x])
@@ -527,7 +533,8 @@ def gen_LDPMCSL_multiStep(tempPath, numCPU, numIncrements, maxIter, parOffset, m
                                                     meshVertices, meshTets, coord1, coord2, coord3, coord4,
                                                     newMaxIter, maxIter, minPar_sim, maxPar_sim, parOffset,
                                                     verbose, parDiameterList, maxEdgeLength, max_dist, 
-                                                    internalNodes.copy(), parDiam)
+                                                    internalNodes.copy(), parDiam,
+                                                    boundaryDiameter, boundaryReject, surfaceFaces)
                             futures.append(future)
                         
                         outputMPI = [future.result() for future in futures]
@@ -556,7 +563,8 @@ def gen_LDPMCSL_multiStep(tempPath, numCPU, numIncrements, maxIter, parOffset, m
                                             parDiameterList[particlesPlaced+x], meshVertices, \
                                             meshTets,newMaxIter,maxIter,minPar_sim,\
                                             maxPar_sim,parOffset,parDiameterList,coord1,coord2,coord3,coord4,maxEdgeLength,max_dist,internalNodes,\
-                                            quiet=not verbose_on)
+                                            quiet=not verbose_on, boundaryDiameter=boundaryDiameter, boundaryReject=boundaryReject,
+                                            surfaceFaces=surfaceFaces)
                                         internalNodes[particlesPlaced+x,:] = node[0,:]
                                     except RuntimeError:
                                         internalNodes[particlesPlaced+x,:] = np.array([maxC[0]*1000, maxC[1]*1000, maxC[2]*1000])
@@ -603,7 +611,9 @@ def gen_LDPMCSL_multiStep(tempPath, numCPU, numIncrements, maxIter, parOffset, m
         
         try:
             [newMaxIter,node,iterReq] = gen_particle(surfaceNodes,parDiameterList[x],meshVertices,meshTets,newMaxIter,maxIter,minPar_sim,maxPar_sim,\
-                parOffset,parDiameterList,coord1,coord2,coord3,coord4,maxEdgeLength,max_dist,internalNodes, quiet=not verbose_on)
+                parOffset,parDiameterList,coord1,coord2,coord3,coord4,maxEdgeLength,max_dist,internalNodes, quiet=not verbose_on,
+                boundaryDiameter=boundaryDiameter, boundaryReject=boundaryReject,
+                surfaceFaces=surfaceFaces)
                 
         except RuntimeError as e:
             particles_skipped += 1

@@ -198,6 +198,13 @@ def _boundary_faces_from_tets(meshTets):
     return np.array(boundary, dtype=int)
 
 
+def _sort_surface_faces(surfaceFaces):
+    faces = np.asarray(surfaceFaces, dtype=int)
+    keys = np.sort(faces, axis=1)
+    order = np.lexsort((keys[:, 2], keys[:, 1], keys[:, 0]))
+    return faces[order]
+
+
 def _compact_surface(meshVertices, surface_tris_vol):
     used = np.unique(surface_tris_vol.reshape(-1))
     vol_to_surf = {int(v): i for i, v in enumerate(used)}
@@ -206,6 +213,7 @@ def _compact_surface(meshVertices, surface_tris_vol):
         [[vol_to_surf[int(a)], vol_to_surf[int(b)], vol_to_surf[int(c)]] for a, b, c in surface_tris_vol],
         dtype=int,
     )
+    surfaceFaces = _sort_surface_faces(surfaceFaces)
     return surfaceNodes, surfaceFaces
 
 

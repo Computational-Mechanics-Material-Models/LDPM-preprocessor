@@ -70,7 +70,7 @@ from freecad.ldpmWorkbench.generation.gen_LDPMCSL_analysis              import g
 
 
 # Importing: input
-from freecad.ldpmWorkbench.input.read_LDPMCSL_inputs                    import read_LDPMCSL_inputs, GEOMETRY_FILE_DIALOG_FILTER, PROFILE_FILE_DIALOG_FILTER, normalize_sweep3dp_path_type_index, sweep3dp_path_ui_index
+from freecad.ldpmWorkbench.input.read_LDPMCSL_inputs                    import read_LDPMCSL_inputs, GEOMETRY_FILE_DIALOG_FILTER, PROFILE_FILE_DIALOG_FILTER, normalize_sweep3dp_path_type_index, sweep3dp_path_ui_index, resolve_boundary_diameter, boundary_diameter_coef
 
 # Importing: output
 from freecad.ldpmWorkbench.output.mkVtk_particles                       import mkVtk_particles
@@ -1062,6 +1062,8 @@ class inputWindow_3DCPLDPM:
             orientationSegmentLength_sweep3dp = 10.0
 
         particleOffsetCoef = _as_float(params.get("particleOffsetCoef", 0.2), default=0.2)
+        boundaryDiameterCoef = boundary_diameter_coef(params.get("boundaryDiameterCoef", params.get("boundaryParDiameter", 1.1)))
+        boundaryReject = params.get("boundaryReject", "Off")
 
         outputDir = params.get("outputDir", self.form[8].outputDir.text())
         dataFilesGen = _as_bool(params.get("dataFilesGen", self.form[8].dataFilesGen.isChecked()), default=self.form[8].dataFilesGen.isChecked())
@@ -1332,6 +1334,10 @@ class inputWindow_3DCPLDPM:
         self.form[2].maxPar_sim.setValue(maxPar_sim)
         if hasattr(self.form[2], "particleOffsetCoef"):
             self.form[2].particleOffsetCoef.setValue(particleOffsetCoef)
+        if hasattr(self.form[2], "boundaryDiameterCoef"):
+            self.form[2].boundaryDiameterCoef.setValue(boundaryDiameterCoef)
+        if hasattr(self.form[2], "boundaryReject"):
+            self.form[2].boundaryReject.setCurrentText(str(boundaryReject))
         self.form[3].minPar_exp.setValue(minPar_exp)
         self.form[3].maxPar_exp.setValue(maxPar_exp)
         self.form[3].fullerCoef.setValue(fullerCoef)
@@ -1647,7 +1653,8 @@ class inputWindow_3DCPLDPM:
             particlePhaseMode, phaseMinPar, phaseMaxPar, phaseOffsetCoefList,\
             periodicToggle,particleOffsetCoef,\
             outputDir, dataFilesGen, visFilesGen, singleTetGen, modelType,\
-            orientationPathType_sweep3dp, orientationPathSketchName_sweep3dp, orientationSegmentLength_sweep3dp] = read_LDPMCSL_inputs(self.form)
+            orientationPathType_sweep3dp, orientationPathSketchName_sweep3dp, orientationSegmentLength_sweep3dp,\
+            boundaryDiameterCoef, boundaryReject] = read_LDPMCSL_inputs(self.form)
 
         if modelType in ["Confinement Shear Lattice (CSL) - LDPM Style ",\
                          "Confinement Shear Lattice (CSL) - Original"]:
@@ -1677,7 +1684,7 @@ class inputWindow_3DCPLDPM:
         [allNodes,allTets,parDiameterList,materialList,minPar,geoName] = gen_LDPM_debugTet(type)
 
         [tetFacets,facetCenters,facetAreas,facetNormals,tetn1,tetn2,tetPoints,allDiameters,facetPointData,facetCellData] = \
-            gen_LDPMCSL_tesselation(allNodes,allTets,parDiameterList,minPar,geoName)   
+            gen_LDPMCSL_tesselation(allNodes,allTets,parDiameterList,minPar,geoName, resolve_boundary_diameter(boundaryDiameterCoef, minPar))   
 
 
         self.form[8].progressBar.setValue(95) 

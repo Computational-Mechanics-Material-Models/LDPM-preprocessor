@@ -23,13 +23,14 @@
 
 import numpy as np
 
-from freecad.ldpmWorkbench.generation.check_LDPMCSL_particleOverlap     import check_LDPMCSL_particleOverlap, ldpmBoundaryDiameter
+from freecad.ldpmWorkbench.generation.check_LDPMCSL_particleOverlap     import check_LDPMCSL_particleOverlap
 from freecad.ldpmWorkbench.generation.check_LDPMCSL_particleInside      import check_LDPMCSL_particleInside
 
 
 def gen_particleparallel(facePoints,maxParNum,minC,maxC,\
     vertices,tets,coord1,coord2,coord3,coord4,newMaxIter,maxIter,minPar,maxPar,\
-    parOffset,verbose,parDiameterList,maxEdgeLength,max_dist,nodes,parDiameter):
+    parOffset,verbose,parDiameterList,maxEdgeLength,max_dist,nodes,parDiameter,
+    boundaryDiameter=None, boundaryReject=False, surfaceFaces=None):
 
     """
     Variables:
@@ -102,20 +103,21 @@ def gen_particleparallel(facePoints,maxParNum,minC,maxC,\
         node = node[np.newaxis,:]           
 
 
-        # Obtain extents for floating bin
-        boundaryDiameter = ldpmBoundaryDiameter(minPar)
-        searchRadius = parDiameter/2 + max(maxPar/2 + parOffset, 0.75*minPar, boundaryDiameter/2)
-        binMin = np.array(([node[0,0]-searchRadius,\
-            node[0,1]-searchRadius,node[0,2]-\
-            searchRadius]))
-        binMax = np.array(([node[0,0]+searchRadius,\
-            node[0,1]+searchRadius,node[0,2]+\
-            searchRadius]))
+        if boundaryDiameter is None:
+            boundaryDiameter = 1.1 * minPar
+        searchPad = max(maxPar/2+parOffset, 0.75*minPar, float(boundaryDiameter)/2)
+        binMin = np.array(([node[0,0]-parDiameter/2-searchPad,\
+            node[0,1]-parDiameter/2-searchPad,node[0,2]-\
+            parDiameter/2-searchPad]))
+        binMax = np.array(([node[0,0]+parDiameter/2+searchPad,\
+            node[0,1]+parDiameter/2+searchPad,node[0,2]+\
+            parDiameter/2+searchPad]))
 
 
         # Check if particle overlapping any existing particles or bad nodes
         overlap = check_LDPMCSL_particleOverlap(nodes,node,parDiameter,facePoints,binMin,\
-            binMax,minPar,maxEdgeLength,parOffset,parDiameterList)
+            binMax,minPar,maxEdgeLength,parOffset,parDiameterList, boundaryDiameter, boundaryReject,
+            surfaceFaces)
 
         if overlap[0] == False:
             

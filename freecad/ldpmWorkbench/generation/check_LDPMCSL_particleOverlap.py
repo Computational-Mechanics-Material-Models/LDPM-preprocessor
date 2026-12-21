@@ -21,13 +21,111 @@
 
 import numpy as np
 
+_TRIANGLE_CACHE = {}
 
-def ldpmBoundaryDiameter(minPar):
-    return 1.1 * minPar
+
+def _surface_face_indices(surfaceFaces):
+    faces = np.asarray(surfaceFaces, dtype=int)
+    if faces.size == 0:
+        return faces.reshape(0, 3)
+    if faces.min() == 1:
+        faces = faces - 1
+    return faces
+
+
+def _point_triangle_distances(point, triangles):
+    point = np.asarray(point, dtype=float).reshape(3)
+    a = triangles[:, 0, :]
+    b = triangles[:, 1, :]
+    c = triangles[:, 2, :]
+    ab = b - a
+    ac = c - a
+    ap = point - a
+    d1 = np.einsum("ij,ij->i", ab, ap)
+    d2 = np.einsum("ij,ij->i", ac, ap)
+    bp = point - b
+    d3 = np.einsum("ij,ij->i", ab, bp)
+    d4 = np.einsum("ij,ij->i", ac, bp)
+    cp = point - c
+    d5 = np.einsum("ij,ij->i", ab, cp)
+    d6 = np.einsum("ij,ij->i", ac, cp)
+
+    dist = np.empty(len(triangles), dtype=float)
+    done = np.zeros(len(triangles), dtype=bool)
+
+    mask = (d1 <= 0.0) & (d2 <= 0.0)
+    dist[mask] = np.linalg.norm(point - a[mask], axis=1)
+    done |= mask
+
+    mask = (~done) & (d3 >= 0.0) & (d4 <= d3)
+    dist[mask] = np.linalg.norm(point - b[mask], axis=1)
+    done |= mask
+
+    vc = d1 * d4 - d3 * d2
+    mask = (~done) & (vc <= 0.0) & (d1 >= 0.0) & (d3 <= 0.0)
+    denom = d1[mask] - d3[mask]
+    v = np.divide(d1[mask], denom, out=np.zeros_like(denom), where=denom != 0.0)
+    dist[mask] = np.linalg.norm(point - (a[mask] + v[:, None] * ab[mask]), axis=1)
+    done |= mask
+
+    mask = (~done) & (d6 >= 0.0) & (d5 <= d6)
+    dist[mask] = np.linalg.norm(point - c[mask], axis=1)
+    done |= mask
+
+    vb = d5 * d2 - d1 * d6
+    mask = (~done) & (vb <= 0.0) & (d2 >= 0.0) & (d6 <= 0.0)
+    denom = d2[mask] - d6[mask]
+    w = np.divide(d2[mask], denom, out=np.zeros_like(denom), where=denom != 0.0)
+    dist[mask] = np.linalg.norm(point - (a[mask] + w[:, None] * ac[mask]), axis=1)
+    done |= mask
+
+    va = d3 * d6 - d5 * d4
+    mask = (~done) & (va <= 0.0) & ((d4 - d3) >= 0.0) & ((d5 - d6) >= 0.0)
+    denom = (d4[mask] - d3[mask]) + (d5[mask] - d6[mask])
+    w = np.divide(d4[mask] - d3[mask], denom, out=np.zeros_like(denom), where=denom != 0.0)
+    dist[mask] = np.linalg.norm(point - (b[mask] + w[:, None] * (c[mask] - b[mask])), axis=1)
+    done |= mask
+
+    mask = ~done
+    denom = va[mask] + vb[mask] + vc[mask]
+    inv = np.divide(1.0, denom, out=np.zeros_like(denom), where=denom != 0.0)
+    v = vb[mask] * inv
+    w = vc[mask] * inv
+    dist[mask] = np.linalg.norm(point - (a[mask] + ab[mask] * v[:, None] + ac[mask] * w[:, None]), axis=1)
+    return dist
+
+
+def _cached_surface_triangles(surfaceNodes, surfaceFaces):
+    key = (id(surfaceNodes), id(surfaceFaces))
+    cached = _TRIANGLE_CACHE.get(key)
+    if cached is not None:
+        return cached
+    faces = _surface_face_indices(surfaceFaces)
+    if faces.shape[0] == 0:
+        data = (np.zeros((0, 3, 3)), np.zeros((0, 3)), np.zeros((0, 3)))
+    else:
+        triangles = np.asarray(surfaceNodes, dtype=float)[faces]
+        data = (triangles, triangles.min(axis=1), triangles.max(axis=1))
+    if len(_TRIANGLE_CACHE) > 8:
+        _TRIANGLE_CACHE.clear()
+    _TRIANGLE_CACHE[key] = data
+    return data
+
+
+def _min_surface_triangle_distance(center, surfaceNodes, surfaceFaces, pad):
+    triangles, triMin, triMax = _cached_surface_triangles(surfaceNodes, surfaceFaces)
+    if triangles.shape[0] == 0:
+        return np.inf
+    center = np.asarray(center, dtype=float).reshape(3)
+    near = np.all((triMax >= center - pad) & (triMin <= center + pad), axis=1)
+    if not near.any():
+        return np.inf
+    return float(_point_triangle_distances(center, triangles[near]).min())
 
 
 def check_LDPMCSL_particleOverlap(nodes, center, parDiameter, facePoints, binMin, binMax,
-    minPar, maxEdgeLength, parOffset, parDiameterList, boundaryDiameter=None):
+    minPar, maxEdgeLength, parOffset, parDiameterList, boundaryDiameter=None, boundaryReject=False,
+    surfaceFaces=None):
 
     """
     Variables:
@@ -79,13 +177,32 @@ def check_LDPMCSL_particleOverlap(nodes, center, parDiameter, facePoints, binMin
         parOffsetDist = np.array([1])
 
     if boundaryDiameter is None:
-        boundaryDiameter = ldpmBoundaryDiameter(minPar)
+        boundaryDiameter = 1.1 * minPar
+    if not isinstance(boundaryReject, bool):
+        boundaryReject = str(boundaryReject).strip().lower() in ("on", "y", "yes", "true", "1")
 
-    if existingSurf.shape[0] > 0:
-        distances = np.linalg.norm(center - existingSurf, axis=1)
-        if (distances < parDiameter/2 + boundaryDiameter/2).any():
+    criticalDistance = parDiameter/2 + 1.5 * minPar / 2
+    if surfaceFaces is not None and np.asarray(surfaceFaces).size > 0:
+        if boundaryReject and facePoints is not None and len(facePoints) > 0:
+            nodeDist = np.linalg.norm(np.asarray(center, dtype=float).reshape(1, 3) - facePoints, axis=1)
+            if (nodeDist - parDiameter/2 - float(boundaryDiameter)/2 < 0).any():
+                return True, "NA"
+        minSurfDist = _min_surface_triangle_distance(center, facePoints, surfaceFaces, criticalDistance)
+        if minSurfDist < parDiameter/2:
             return True, "NA"
-        criticalDistance = parDiameter/2 + 0.75*minPar
-        if (distances < criticalDistance).any():
+        if minSurfDist < criticalDistance:
             return False, True
+    elif existingSurf.shape[0] > 0:
+        surfNodalDistance = np.linalg.norm(center - existingSurf, axis=1)
+        if boundaryReject:
+            if (surfNodalDistance - parDiameter/2 - boundaryDiameter/2 < 0).any():
+                return True, "NA"
+        if (surfNodalDistance < criticalDistance).any():
+            return False, True
+        if (surfNodalDistance - parDiameter/2 - 1.1 * minPar / 2 < 0).any():
+            return True, "NA"
+    else:
+        parSurfaceDist = np.array([1])
+
+    # Particle is not overlapping and not critically close to surface
     return False, False

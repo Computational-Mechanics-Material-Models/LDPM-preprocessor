@@ -34,6 +34,7 @@ from freecad.ldpmWorkbench.generation.gen_LDPMCSL_flowEdges import gen_LDPMCSL_f
 from freecad.ldpmWorkbench.generation.gen_LDPMCSL_multiStep import gen_LDPMCSL_multiStep
 from freecad.ldpmWorkbench.generation.gen_LDPMCSL_orientationPath import (load_path_segments_json)
 from freecad.ldpmWorkbench.generation.gen_LDPMCSL_tesselation import gen_LDPMCSL_tesselation
+from freecad.ldpmWorkbench.input.read_LDPMCSL_inputs import resolve_boundary_diameter, boundary_reject_enabled
 from freecad.ldpmWorkbench.generation.gen_LDPMCSL_tetrahedralization import gen_LDPMCSL_tetrahedralization
 
 from freecad.ldpmWorkbench.input.read_ctScan_file import read_ctScan_file
@@ -236,6 +237,8 @@ def run_external_bundle(bundle_dir, mesh_only=False):
             fillerOnlyPhases=bool(cfg.get("fillerOnlyPhases", False)),
             interfaceRegions=ms_interface_regions,
             pathSegments=pathSegments,
+            boundaryDiameter=float(cfg["boundaryDiameter"]) if "boundaryDiameter" in cfg else resolve_boundary_diameter(cfg.get("boundaryDiameterCoef", cfg.get("boundaryParDiameter", 1.1)), cfg["minPar_sim"]),
+            boundaryReject=boundary_reject_enabled(cfg.get("boundaryReject", "Off")),
         )
 
     if not _toggle_on(cfg.get("fiberOutputFiles", "Off")):
@@ -360,7 +363,10 @@ def run_external_bundle(bundle_dir, mesh_only=False):
         allDiameters,
         facetPointData,
         facetCellData,
-    ) = gen_LDPMCSL_tesselation(allNodes, allTets, parDiameterList, cfg["minPar_sim"], geoName)
+    ) = gen_LDPMCSL_tesselation(
+        allNodes, allTets, parDiameterList, cfg["minPar_sim"], geoName,
+        float(cfg["boundaryDiameter"]) if "boundaryDiameter" in cfg else resolve_boundary_diameter(cfg.get("boundaryDiameterCoef", cfg.get("boundaryParDiameter", 1.1)), cfg["minPar_sim"]),
+    )
 
     if _toggle_on(cfg["htcToggle"]):
         edgeData = gen_LDPMCSL_flowEdges(
@@ -513,6 +519,8 @@ def run_external_bundle(bundle_dir, mesh_only=False):
             )
         except Exception as e:
             print(f"RF mapping failed: {e}")
+
+    allDiameters = np.concatenate((np.array([(float(cfg["boundaryDiameter"]) if "boundaryDiameter" in cfg else resolve_boundary_diameter(cfg.get("boundaryDiameterCoef", cfg.get("boundaryParDiameter", 1.1)), cfg["minPar_sim"]))] * int(len(allNodes) - len(parDiameterList))), parDiameterList))
 
     reinf_result = None
     if cfg["dataFilesGen"]:
